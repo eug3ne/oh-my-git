@@ -14,7 +14,7 @@ final class MenuBarController: NSObject {
     private let popover = NSPopover()
 
     /// Preferred popover size; the height is clamped to the screen before showing.
-    private let popoverSize = NSSize(width: 420, height: 500)
+    private let popoverSize = NSSize(width: 420, height: 520)
 
     init(model: AppModel) {
         self.model = model

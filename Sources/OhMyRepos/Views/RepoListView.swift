@@ -161,6 +161,11 @@ struct RepoListView: View {
                     end: (safePage - 1) * pageSize + rows.count
                 )
             }
+            // Absorb remaining vertical space (keeps the footer pinned to
+            // the bottom) and clip overflow so tall rows can never bleed
+            // into the rest of the popover.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .clipped()
         }
     }
 
@@ -313,6 +318,16 @@ private struct RepoRow: View {
 
     @State private var hovered = false
 
+    /// Description cleaned for display: trimmed with newlines collapsed,
+    /// so wrapping stays predictable and never breaks the row layout.
+    private var cleanDescription: String? {
+        guard let raw = repo.description?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return nil }
+        let collapsed = raw.split(whereSeparator: \.isNewline)
+            .joined(separator: " ")
+        return collapsed.isEmpty ? nil : collapsed
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             // Everything except the pin button counts as the click target,
@@ -340,22 +355,27 @@ private struct RepoRow: View {
                                 .foregroundStyle(.green)
                         }
                     }
-                    if let description = repo.description, !description.isEmpty {
-                        Text(description)
+                    if let summary = cleanDescription {
+                        Text(summary)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 Spacer(minLength: 4)
                 Text("★ \(repo.stars)")
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .fixedSize()
                 if let language = repo.language {
                     Text(language)
                         .font(.caption2)
                         .foregroundStyle(.tint)
                         .lineLimit(1)
+                        .fixedSize()
                 }
             }
             .contentShape(Rectangle())
