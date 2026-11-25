@@ -112,6 +112,29 @@ for Keychain access to the stored token — click **Always Allow**.
 - **Stale-safe** — a failed sync never wipes good cached data; the view keeps
   showing the last good list with its age
 
+## Widget (Notification Center)
+
+The app ships with a **WidgetKit extension** — pin it to the Notification
+Center sidebar or the desktop:
+
+1. Click the date/time in the menu bar → **Edit Widgets** (or System
+   Settings → Desktop & Dock)
+2. Search for **oh-my-repos**
+3. Choose a size:
+   - **Small** — total repos synced, starred/owned split, last-sync age
+   - **Medium** — your pinned repos (top by stars until you pin some),
+     with star counts and sync age
+
+The widget reads the app's shared cache directly, so it works even while
+the popover is closed, and the app reloads its timeline automatically after
+every sync and every pin change. Clicking the widget opens your GitHub
+profile in the browser.
+
+> The whole stack is ad-hoc code-signed for local use. If the widget
+> doesn't appear in the gallery, relaunch the app once so macOS registers
+> the extension — and a future Developer ID signing step would make
+> registration rock-solid.
+
 ## GitHub token setup
 
 The app authenticates with a Personal Access Token, stored in your
@@ -147,16 +170,19 @@ Sources/OhMyRepos/            # app shell (executable)
 ├── MenuBarController.swift   # status item + popover
 └── Views/
     ├── PopoverView.swift     # connect ↔ connected UI
-    └── RepoListView.swift    # search, filters, pins, keyboard nav
+    ├── RepoListView.swift    # search, filters, pins, pagination, keyboard nav
+    └── SettingsView.swift    # hotkey recorder, clone folder, login item
 Sources/OhMyReposKit/         # logic library (testable)
-├── AppModel.swift            # central state: token, sync, cache, pins
+├── AppModel.swift            # central state: token, sync, cache, pins, settings
 ├── Models/Repo.swift         # repository model
 ├── Search/SearchEngine.swift # fuzzy scoring, filters, sections
-└── GitHub/                   # Keychain, GraphQL client, disk cache, quota
+├── Support/HotKeyFormatter.swift
+└── GitHub/                   # Keychain, REST+ETag client, disk cache, quota
+Sources/OhMyReposWidget/      # WidgetKit extension (small + medium)
 Tests/OhMyReposKitTests/      # swift-testing suite
-Scripts/install.sh            # build + bundle + codesign
+Scripts/install.sh            # build + bundle app & widget + codesign
 Scripts/run-tests.sh          # test runner (CLT-compatible)
-build/App/oh-my-repos.app     # output bundle (gitignored)
+build/App/oh-my-repos.app     # output bundle with PlugIns/widget.appex
 ```
 
 Rebuild and relaunch after code changes:
@@ -178,3 +204,5 @@ Quit button, or `pkill -x oh-my-repos`.)
 - [x] M5.5 (user request): paginated list (5/page), REST + ETag 304 caching to cut API usage
 - [x] M5.6 (user request): quick-filter redesign — All/Star chips, Framework language dropdown, Sort by Stars toggle
 - [ ] M6: polish — keyboard shortcuts, empty/error states, app icon
+- [x] M7 (user request): Notification Center widget — small & medium sizes,
+      pinned/top repos, auto-reload on sync and pin changes

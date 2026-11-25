@@ -193,6 +193,9 @@ public final class AppModel: ObservableObject {
             pinnedIDs.insert(repoID)
         }
         UserDefaults.standard.set(Array(pinnedIDs), forKey: Self.pinnedDefaultsKey)
+        // Keep the shared cache (and the widget) in sync with pins.
+        persist()
+        WidgetReloader.reload()
     }
 
     // MARK: - Hotkey (Milestone 5)
@@ -321,6 +324,7 @@ public final class AppModel: ObservableObject {
         lastActionError = nil
         lastError = nil
         syncState = .idle
+        WidgetReloader.reload()
     }
 
     /// RepoBar-style auto refresh: only when stale, never while paused, and
@@ -377,6 +381,7 @@ public final class AppModel: ObservableObject {
             cooldownUntil = activeClient.blockedUntil
             lastSyncStats = "\(result.repos.count) repos · \(result.requestCount) requests · \(result.unchangedCount) unchanged · \(String(format: "%.1f", now.timeIntervalSince(startedAt)))s"
             persist()
+            WidgetReloader.reload()
         } catch {
             // Stale-safe: the cached list stays; only state and errors update.
             lastError = error
@@ -412,7 +417,8 @@ public final class AppModel: ObservableObject {
     }
 
     /// Persists the last *good* list — never a partial streamed one — plus
-    /// quota and cooldown state so they survive restarts.
+    /// quota, cooldown, and pinned state so they survive restarts and the
+    /// widget can read them.
     private func persist() {
         guard let login, let lastSync else { return }
         store.save(CacheFile(
@@ -420,7 +426,8 @@ public final class AppModel: ObservableObject {
             syncedAt: lastSync.timeIntervalSince1970,
             repos: lastGoodRepos,
             quota: quota,
-            cooldownUntil: cooldownUntil.map { $0.timeIntervalSince1970 }
+            cooldownUntil: cooldownUntil.map { $0.timeIntervalSince1970 },
+            pinned: Array(pinnedIDs)
         ))
     }
 

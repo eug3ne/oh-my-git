@@ -2,13 +2,15 @@ import Foundation
 
 /// Snapshot written to Application Support; loaded on launch so the popover
 /// renders instantly and works offline. Quota and cooldown state survive
-/// restarts, RepoBar-style.
+/// restarts, RepoBar-style; pinned ids ride along so the widget can show
+/// the same pins.
 struct CacheFile: Codable {
     let login: String
     let syncedAt: Double // timeIntervalSince1970
     let repos: [Repo]
     var quota: RateLimitSnapshot?
     var cooldownUntil: Double? // timeIntervalSince1970
+    var pinned: [String]?
 }
 
 final class RepoStore {

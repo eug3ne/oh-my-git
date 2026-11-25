@@ -10,6 +10,10 @@ let package = Package(
             dependencies: ["OhMyReposKit"],
             path: "Sources/OhMyRepos"
         ),
+        .executableTarget(
+            name: "oh-my-repos-widget",
+            path: "Sources/OhMyReposWidget"
+        ),
         .target(
             name: "OhMyReposKit",
             path: "Sources/OhMyReposKit"
