@@ -361,7 +361,6 @@ private struct RepoRow: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                             .truncationMode(.tail)
-                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }

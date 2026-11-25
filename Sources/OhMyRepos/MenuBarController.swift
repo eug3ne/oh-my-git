@@ -30,12 +30,12 @@ final class MenuBarController: NSObject {
         }
 
         let host = NSHostingController(rootView: PopoverView(model: model))
-        // Authoritative sizing comes from `preferredContentSize`. Without
-        // this, SwiftUI re-negotiates the popover window's size during and
-        // after presentation, which breaks the popover chrome (arrow,
-        // border, rounded corners).
-        host.sizingOptions = [.preferredContentSize]
-        host.preferredContentSize = popoverSize
+        // The popover's contentSize is authoritative. With no sizing
+        // options, the hosting view adopts the bounds AppKit gives it, so
+        // SwiftUI content can never push the window around — tall rows
+        // once made the popover resize itself mid-flight, breaking both
+        // the chrome (arrow/border) and the window size.
+        host.sizingOptions = []
 
         popover.behavior = .transient
         popover.contentSize = popoverSize
