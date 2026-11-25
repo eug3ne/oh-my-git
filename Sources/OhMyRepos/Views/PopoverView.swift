@@ -132,8 +132,8 @@ private struct ConnectedView: View {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.red)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
             }
 
             RepoListView(model: model)
@@ -147,7 +147,7 @@ private struct ConnectedView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
 
             if let message = model.lastActionMessage {
@@ -155,7 +155,8 @@ private struct ConnectedView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
             }
 
             if let actionError = model.lastActionError {
@@ -163,7 +164,8 @@ private struct ConnectedView: View {
                     .font(.caption2)
                     .foregroundStyle(.red)
                     .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
             }
 
             if let pausedUntil = model.pausedUntil {
@@ -173,14 +175,14 @@ private struct ConnectedView: View {
                 )
                 .font(.caption2)
                 .foregroundStyle(.orange)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
 
             if let apiStatus = model.apiStatusText {
                 Text(apiStatus)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity)
             }
 
             if let lastSync = model.lastSync {
@@ -188,13 +190,13 @@ private struct ConnectedView: View {
                 Text(model.lastSyncStats.map { base + " · " + $0 } ?? base)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity)
             }
 
             Text("⏎ open · ⌥⏎ clone · ⌘C copy URL · ⇧⌘C SSH · ⌘P pin")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
 
             Divider()
             FooterButtons(model: model)
