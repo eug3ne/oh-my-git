@@ -16,11 +16,17 @@ final class AppModel: ObservableObject {
     @Published private(set) var syncState: SyncState = .idle
     @Published private(set) var quota: RateLimitSnapshot?
     @Published private(set) var cooldownUntil: Date?
+    /// Live progress while a sync runs, e.g. "starred · page 5 · 500 repos".
+    @Published private(set) var syncProgress: String?
+    /// Stats line for the last completed sync.
+    @Published private(set) var lastSyncStats: String?
 
     private(set) var lastError: (any Error)?
     private let store = RepoStore()
     private var client: GitHubClient?
     private var hasAttemptedQuotaBootstrap = false
+    /// The last fully synced list — persisted to disk. Never a partial one.
+    private var lastGoodRepos: [Repo] = []
 
     init() {
         hasToken = KeychainStore.loadToken() != nil
@@ -28,6 +34,7 @@ final class AppModel: ObservableObject {
             login = cache.login
             lastSync = Date(timeIntervalSince1970: cache.syncedAt)
             repos = cache.repos
+            lastGoodRepos = cache.repos
             quota = cache.quota
             cooldownUntil = cache.cooldownUntil.flatMap {
                 $0 > 0 ? Date(timeIntervalSince1970: $0) : nil
@@ -101,9 +108,12 @@ final class AppModel: ObservableObject {
         hasToken = false
         login = nil
         repos = []
+        lastGoodRepos = []
         lastSync = nil
         quota = nil
         cooldownUntil = nil
+        syncProgress = nil
+        lastSyncStats = nil
         lastError = nil
         syncState = .idle
     }
@@ -135,21 +145,36 @@ final class AppModel: ObservableObject {
             client = activeClient
         }
 
+        // Stream partial results into the UI as pages land. The final,
+        // deduped assignment below makes the list authoritative.
+        activeClient.onProgress = { [weak self] progress in
+            guard let self else { return }
+            self.syncProgress = "Syncing \(progress.stage) · page \(progress.pages) · \(progress.repos) repos"
+            if progress.stage == "starred" {
+                self.repos = progress.partial
+            }
+        }
+
+        let startedAt = Date()
         syncState = .syncing
         do {
             let result = try await activeClient.fetchRepos()
             let now = Date()
             repos = result.repos
+            lastGoodRepos = result.repos
             login = result.login
             lastSync = now
             lastError = nil
             syncState = .idle
+            syncProgress = nil
             quota = activeClient.quota
             cooldownUntil = activeClient.blockedUntil
+            lastSyncStats = "\(result.repos.count) repos · \(result.requestCount) requests · \(String(format: "%.1f", now.timeIntervalSince(startedAt)))s"
             persist()
         } catch {
             // Stale-safe: the cached list stays; only state and errors update.
             lastError = error
+            syncProgress = nil
             quota = activeClient.quota
             if let githubError = error as? GitHubError, case let .rateLimited(until) = githubError {
                 cooldownUntil = until
@@ -168,13 +193,14 @@ final class AppModel: ObservableObject {
         return false
     }
 
-    /// Keeps the last good repo list; quota and cooldown state survive restarts.
+    /// Persists the last *good* list — never a partial streamed one — plus
+    /// quota and cooldown state so they survive restarts.
     private func persist() {
         guard let login, let lastSync else { return }
         store.save(CacheFile(
             login: login,
             syncedAt: lastSync.timeIntervalSince1970,
-            repos: repos,
+            repos: lastGoodRepos,
             quota: quota,
             cooldownUntil: cooldownUntil.map { $0.timeIntervalSince1970 }
         ))

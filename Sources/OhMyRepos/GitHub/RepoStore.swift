@@ -32,7 +32,7 @@ final class RepoStore {
 
     func save(_ cache: CacheFile) {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.outputFormatting = [.sortedKeys]
         if let data = try? encoder.encode(cache) {
             try? data.write(to: fileURL, options: .atomic)
         }

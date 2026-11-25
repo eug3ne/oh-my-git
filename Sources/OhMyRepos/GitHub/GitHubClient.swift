@@ -38,11 +38,22 @@ enum GitHubError: LocalizedError, Equatable {
 /// - 502/503/504 are transient and retried with backoff, never cooled down;
 /// - HTTP-200-with-GraphQL-errors is never treated as success;
 /// - failures leave the caller's cached data untouched (stale-safe).
+///
+/// Both lists run in parallel and report progress per page so the UI can
+/// stream partial results while pagination continues.
 @MainActor
 final class GitHubClient {
     struct SyncResult {
         let login: String
         let repos: [Repo]
+        let requestCount: Int
+    }
+
+    struct SyncProgress {
+        let stage: String
+        let pages: Int
+        let repos: Int
+        let partial: [Repo]
     }
 
     private let token: String
@@ -52,6 +63,9 @@ final class GitHubClient {
     private(set) var quota: RateLimitSnapshot?
     /// While in the future, every request fails fast with `.rateLimited`.
     private(set) var blockedUntil: Date?
+    private(set) var requestCount = 0
+    /// Optional progress sink, called after every fetched page.
+    var onProgress: ((SyncProgress) -> Void)?
 
     init(token: String, seed quota: RateLimitSnapshot? = nil, seedCooldownUntil: Date? = nil) {
         self.token = token
@@ -124,23 +138,29 @@ final class GitHubClient {
     // MARK: - Fetch
 
     func fetchRepos() async throws -> SyncResult {
-        let starred = try await fetchList(
+        // Both lists in parallel — halves the wall time of a full sync.
+        async let starred = fetchList(
             query: Self.starredQuery,
             connection: { $0.starredRepositories },
-            source: .starred
+            source: .starred,
+            stage: "starred"
         )
-        let owned = try await fetchList(
+        async let owned = fetchList(
             query: Self.ownedQuery,
             connection: { $0.repositories },
-            source: .owned
+            source: .owned,
+            stage: "owned"
         )
+
+        let starredResult = try await starred
+        let ownedResult = try await owned
 
         // Dedupe: a repo can be both starred and owned.
         var byID: [String: Repo] = [:]
-        for repo in starred.repos {
+        for repo in starredResult.repos {
             byID[repo.id] = repo
         }
-        for repo in owned.repos {
+        for repo in ownedResult.repos {
             if var existing = byID[repo.id] {
                 existing.source = .both
                 byID[repo.id] = existing
@@ -149,19 +169,25 @@ final class GitHubClient {
             }
         }
 
-        let login = starred.login.isEmpty ? owned.login : starred.login
-        return SyncResult(login: login, repos: Array(byID.values))
+        let login = starredResult.login.isEmpty ? ownedResult.login : starredResult.login
+        return SyncResult(
+            login: login,
+            repos: Array(byID.values),
+            requestCount: requestCount
+        )
     }
 
-    /// Pages through one connection end to end, returning the login and every repo.
+    /// Pages through one connection end to end, reporting progress per page.
     private func fetchList(
         query: String,
         connection: (GraphQLResponse.Data.Viewer) -> RepoConnection?,
-        source: Repo.Source
+        source: Repo.Source,
+        stage: String
     ) async throws -> (login: String, repos: [Repo]) {
         var login = ""
         var repos: [Repo] = []
         var cursor: String?
+        var pages = 0
 
         // 100 pages × 100 nodes = 10k repos per list, far beyond any real account.
         for _ in 0..<100 {
@@ -178,7 +204,9 @@ final class GitHubClient {
             guard let list = connection(viewer) else {
                 throw GitHubError.badResponse("missing connection data")
             }
+            pages += 1
             repos += list.nodes.map { repo(from: $0, source: source) }
+            onProgress?(SyncProgress(stage: stage, pages: pages, repos: repos.count, partial: repos))
 
             if list.pageInfo.hasNextPage, let next = list.pageInfo.endCursor {
                 cursor = next
@@ -230,6 +258,7 @@ final class GitHubClient {
     private func request(query: String, variables: [String: String]) async throws -> GraphQLResponse {
         // Budget gate: refuse to spend network while a rate-limit cooldown runs.
         try checkBudget()
+        requestCount += 1
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"

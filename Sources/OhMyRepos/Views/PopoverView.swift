@@ -118,10 +118,11 @@ private struct ConnectedView: View {
 
             if model.repos.isEmpty {
                 Text(isSyncing
-                     ? "Syncing your repositories…"
+                     ? (model.syncProgress ?? "Syncing your repositories…")
                      : (model.lastSync == nil ? "Not synced yet — hit Refresh." : "No repositories found for this token."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 24)
             } else {
@@ -155,10 +156,18 @@ private struct ConnectedView: View {
                     }
                 }
                 .padding(.vertical, 2)
+
+                if isSyncing, let progress = model.syncProgress {
+                    Text(progress)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
             if let lastSync = model.lastSync {
-                Text("Last sync \(lastSync.formatted(.relative(presentation: .named)))")
+                let base = "Last sync \(lastSync.formatted(.relative(presentation: .named)))"
+                Text(model.lastSyncStats.map { base + " · " + $0 } ?? base)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
