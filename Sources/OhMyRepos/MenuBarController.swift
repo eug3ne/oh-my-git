@@ -4,13 +4,15 @@ import SwiftUI
 /// Owns the menu bar status item and the popover it shows.
 @MainActor
 final class MenuBarController: NSObject {
+    private let model: AppModel
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
 
     /// Preferred popover size; the height is clamped to the screen before showing.
     private let popoverSize = NSSize(width: 380, height: 420)
 
-    override init() {
+    init(model: AppModel) {
+        self.model = model
         super.init()
 
         if let button = statusItem.button {
@@ -22,7 +24,7 @@ final class MenuBarController: NSObject {
             button.target = self
         }
 
-        let host = NSHostingController(rootView: PopoverView())
+        let host = NSHostingController(rootView: PopoverView(model: model))
         // Authoritative sizing comes from `preferredContentSize`. Without
         // this, SwiftUI re-negotiates the popover window's size during and
         // after presentation, which breaks the popover chrome (arrow,
@@ -49,6 +51,9 @@ final class MenuBarController: NSObject {
         }
         popover.contentViewController?.preferredContentSize = size
         popover.contentSize = size
+
+        // Refresh data in the background if the cache is stale.
+        Task { await model.refreshIfStale() }
 
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         // Bring the app forward so the popover can take keyboard focus.

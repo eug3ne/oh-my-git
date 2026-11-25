@@ -16,9 +16,10 @@ struct OhMyReposApp {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let model = AppModel()
     private var controller: MenuBarController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        controller = MenuBarController()
+        controller = MenuBarController(model: model)
     }
 }

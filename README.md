@@ -45,17 +45,27 @@ actions instead of repo monitoring.
 
 To build a debug version instead: `Scripts/install.sh debug`
 
-## Usage (current state — Milestone 1 skeleton)
+## Usage (current state — Milestone 2)
 
 - **Open the popover** — click the ⭐ icon in the menu bar
-- **Close it** — click anywhere outside the popover
-- **Connect to GitHub** — opens the fine-grained token creation page; the app itself asks for the token in Milestone 2
-- **GitHub / Project repo** — open in your browser
-- **Quit the app** — bottom row of the popover
+- **Connect** — first use: paste a read-only GitHub Personal Access Token
+  and hit **Connect** (or just press ⏎). The token goes straight into your
+  macOS Keychain and your repos sync immediately
+- **Connected view** — your account, starred/owned counts, and a preview of
+  your top repos (click a row to open it on github.com)
+- **⌘R** — re-sync on demand; the popover also auto-syncs in the
+  background when the cache is older than 15 minutes
+- **Disconnect** — removes the token from the Keychain and clears the cache
+- **Quit** — bottom row of the popover
 
-Search, pins, and quick actions arrive with Milestones 2–4.
+Search, pins, and quick actions arrive with Milestones 3–4.
 
-## GitHub token setup (needed from Milestone 2)
+### Known quirk
+
+The app is ad-hoc code-signed, so after rebuilding it, macOS may ask once
+for Keychain access to the stored token — click **Always Allow**.
+
+## GitHub token setup
 
 The app authenticates with a Personal Access Token, stored in your
 macOS Keychain — never in chat, files, or logs.
@@ -65,8 +75,8 @@ macOS Keychain — never in chat, files, or logs.
    - **Fine-grained (recommended):** read-only access to *Repositories*
      (metadata, contents) and *Starring* — or
    - **Classic:** scopes `repo` + `read:user`
-3. Copy the token — you'll paste it directly into the app's Settings
-   field, which writes it straight into the Keychain
+3. Paste it into the popover's Connect field — it is saved to the
+   Keychain, never written anywhere else
 
 ## Development
 
@@ -81,10 +91,16 @@ Project layout:
 ```
 Sources/OhMyRepos/
 ├── App.swift               # entry point, activation policy
+├── AppModel.swift          # central state: token, sync, cache
 ├── MenuBarController.swift # status item + popover
-└── Views/PopoverView.swift # SwiftUI popover content
-Scripts/install.sh         # build + bundle + codesign
-build/App/oh-my-repos.app   # output bundle (gitignored)
+├── Models/Repo.swift       # repository model
+├── GitHub/
+│   ├── KeychainStore.swift  # PAT storage (macOS Keychain)
+│   ├── GitHubClient.swift   # GraphQL fetch + pagination + dedupe
+│   └── RepoStore.swift      # disk cache (Application Support)
+└── Views/PopoverView.swift  # connect + connected UI
+Scripts/install.sh           # build + bundle + codesign
+build/App/oh-my-repos.app    # output bundle (gitignored)
 ```
 
 Rebuild and relaunch after code changes:
@@ -99,7 +115,7 @@ Quit button, or `pkill -x oh-my-repos`.)
 ## Roadmap
 
 - [x] M1: SwiftPM skeleton, menu bar icon, popover, .app bundling
-- [ ] M2: GitHub PAT auth (Keychain), GraphQL fetch of starred + owned repos, disk cache
+- [x] M2: GitHub PAT auth (Keychain), GraphQL fetch of starred + owned repos, disk cache
 - [ ] M3: fuzzy search, repo list, pin/bookmark
 - [ ] M4: quick actions — copy URL, git clone, download ZIP, open on github.com
 - [ ] M5: global hotkey, settings window, launch at login
