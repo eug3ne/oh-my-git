@@ -24,6 +24,17 @@ WIDGET_BIN="$ROOT/.build/$CONFIG/$WIDGET_NAME"
 [[ -f "$BIN" ]] || { echo "Build did not produce $BIN" >&2; exit 1; }
 [[ -f "$WIDGET_BIN" ]] || { echo "Build did not produce $WIDGET_BIN" >&2; exit 1; }
 
+# Prefer a real signing identity (required for widget registration);
+# fall back to ad-hoc when none exists.
+SIGN_ID="-"
+IDENTITY="$(/usr/bin/security find-identity -v -p codesigning 2>/dev/null | grep -oE '"[^"]+"' | head -1 | tr -d '"' || true)"
+if [[ -n "$IDENTITY" ]]; then
+    SIGN_ID="$IDENTITY"
+    echo "Signing with identity: $SIGN_ID"
+else
+    echo "No signing identity found — using ad-hoc signing (widget will NOT register; see README)."
+fi
+
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/PlugIns"
 
@@ -67,7 +78,7 @@ cat > "$WIDGET_DIR/Contents/Info.plist" <<PLIST
 PLIST
 
 # Ad-hoc signature so the extension loads locally.
-codesign --force --sign - "$WIDGET_DIR"
+codesign --force --sign "$SIGN_ID" "$WIDGET_DIR"
 
 # ---------------------------------------------------------------------------
 # Host app bundle
@@ -104,7 +115,14 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 PLIST
 
 # Ad-hoc signature so the bundle launches locally without Gatekeeper prompts.
-codesign --force --sign - "$APP_DIR"
+codesign --force --sign "$SIGN_ID" "$APP_DIR"
+
+# Keep the /Applications copy fresh when the user installed it there
+# (widgets only register from /Applications).
+if [ -d "/Applications/$APP_NAME.app" ]; then
+    ditto "$APP_DIR" "/Applications/$APP_NAME.app"
+    echo "Refreshed /Applications/$APP_NAME.app"
+fi
 
 echo "Built $APP_DIR"
 echo "Widget: $WIDGET_DIR"

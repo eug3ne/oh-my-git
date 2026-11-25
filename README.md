@@ -130,10 +130,15 @@ the popover is closed, and the app reloads its timeline automatically after
 every sync and every pin change. Clicking the widget opens your GitHub
 profile in the browser.
 
-> The whole stack is ad-hoc code-signed for local use. If the widget
-> doesn't appear in the gallery, relaunch the app once so macOS registers
-> the extension — and a future Developer ID signing step would make
-> registration rock-solid.
+> The whole stack is ad-hoc code-signed for local use. On this macOS,
+> **pluginkit refuses to register widget extensions without a real
+> code-signing identity** — ad-hoc signing runs the app fine, but the
+> widget won't appear in the gallery until the bundles are signed with an
+> Apple Development certificate. Fix: install Xcode, add your Apple ID in
+> Settings → Accounts, and let it create a Development certificate;
+> `Scripts/install.sh` then picks the identity up automatically
+> (it also keeps `/Applications/oh-my-repos.app` in sync, since widgets
+> only register from there).
 
 ## GitHub token setup
 
