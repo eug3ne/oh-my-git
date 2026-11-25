@@ -167,4 +167,54 @@ struct SearchEngineTests {
         #expect(scattered != nil)
         #expect(consecutive! > scattered!)
     }
+
+    // MARK: - Language filter & sort
+
+    @Test func languageFilterNarrowsResults() {
+        let swiftRepo = repo("a/swift", language: "Swift")
+        let pythonRepo = repo("b/python", language: "Python")
+        let noneRepo = repo("c/none", language: nil)
+        let sections = SearchEngine.sections(
+            query: "",
+            filter: .all,
+            repos: [swiftRepo, pythonRepo, noneRepo],
+            pinned: [],
+            language: "Swift"
+        )
+        #expect(sections.rest.map(\.nameWithOwner) == ["a/swift"])
+    }
+
+    @Test func languageFilterCombinesWithSearch() {
+        let swiftRepo = repo("app/swiftui", language: "Swift", description: "app")
+        let pythonRepo = repo("app/flask", language: "Python", description: "app")
+        let sections = SearchEngine.sections(
+            query: "app",
+            filter: .all,
+            repos: [swiftRepo, pythonRepo],
+            pinned: [],
+            language: "Swift"
+        )
+        #expect(sections.rest.map(\.nameWithOwner) == ["app/swiftui"])
+    }
+
+    @Test func sortByStarsFalseKeepsNaturalOrder() {
+        let sections = SearchEngine.sections(
+            query: "",
+            filter: .all,
+            repos: [repo("a", stars: 1), repo("b", stars: 50)],
+            pinned: [],
+            sortByStars: false
+        )
+        #expect(sections.rest.map(\.nameWithOwner) == ["a", "b"])
+    }
+
+    @Test func sortByStarsDefaultSortsByStars() {
+        let sections = SearchEngine.sections(
+            query: "",
+            filter: .all,
+            repos: [repo("a", stars: 1), repo("b", stars: 50)],
+            pinned: []
+        )
+        #expect(sections.rest.map(\.nameWithOwner) == ["b", "a"])
+    }
 }

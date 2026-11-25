@@ -64,6 +64,12 @@ public final class AppModel: ObservableObject {
     // Milestone 3: search, filter, selection, pins.
     @Published public var searchText = ""
     @Published public var filter: RepoFilter = .all
+    /// Primary-language quick filter (nil = all languages).
+    @Published public var languageFilter: String?
+    /// Idle-list ordering: stars descending when true, natural sync order otherwise.
+    @Published public var sortByStars: Bool {
+        didSet { UserDefaults.standard.set(sortByStars, forKey: Self.sortByStarsKey) }
+    }
     @Published public var selectedRepoID: String?
     @Published public var pinnedIDs: Set<String> = []
     /// Bumped whenever the popover opens so the view can focus the search field.
@@ -83,6 +89,7 @@ public final class AppModel: ObservableObject {
     private static let refreshIntervalKey = "refreshIntervalMinutes"
     private static let hotKeyCodeKey = "hotKeyCode"
     private static let hotKeyModifiersKey = "hotKeyModifiers"
+    private static let sortByStarsKey = "sortByStars"
 
     public init() {
         let defaults = UserDefaults.standard
@@ -92,6 +99,7 @@ public final class AppModel: ObservableObject {
             Self.refreshIntervalKey: 15,
             Self.hotKeyCodeKey: 49, // kVK_ANSI_Space
             Self.hotKeyModifiersKey: Int(HotKeyModifier.command | HotKeyModifier.shift),
+            Self.sortByStarsKey: true,
         ])
 
         cloneFolder = defaults.string(forKey: Self.cloneFolderKey) ?? CloneService.defaultRoot.path
@@ -99,6 +107,7 @@ public final class AppModel: ObservableObject {
         refreshIntervalMinutes = defaults.integer(forKey: Self.refreshIntervalKey)
         hotKeyCode = UInt32(max(defaults.integer(forKey: Self.hotKeyCodeKey), 1))
         hotKeyModifiers = UInt32(max(defaults.integer(forKey: Self.hotKeyModifiersKey), 0))
+        sortByStars = defaults.bool(forKey: Self.sortByStarsKey)
         launchAtLogin = SMAppService.mainApp.status == .enabled
 
         hasToken = KeychainStore.loadToken() != nil
@@ -118,6 +127,20 @@ public final class AppModel: ObservableObject {
     }
 
     // MARK: - Derived
+
+    /// Distinct primary languages across the synced repos, for the
+    /// Framework dropdown.
+    public var availableLanguages: [String] {
+        var seen = Set<String>()
+        var languages: [String] = []
+        for repo in repos {
+            if let language = repo.language, !language.isEmpty, !seen.contains(language) {
+                seen.insert(language)
+                languages.append(language)
+            }
+        }
+        return languages.sorted()
+    }
 
     /// Active rate-limit pause, if any.
     public var pausedUntil: Date? {

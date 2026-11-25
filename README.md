@@ -55,7 +55,11 @@ To build a debug version instead: `Scripts/install.sh debug`
   page by page)
 - **Search** — fuzzy across name, owner, description, language, and topics;
   multi-word queries are AND-matched
-- **Filters** — All / Starred / Owned / Pinned chips
+- **Quick filters** — click-activated chips: **All**, **★ Star**, and a
+  **Framework ▾** dropdown listing every primary language in your repos
+  (checkmark marks the active one; "All Languages" clears it)
+- **Sort by Stars** — toggle chip for the idle list ordering (stars
+  descending vs. natural sync order; searches always rank by relevance)
 - **Paginated list** — 5 repos per page with ‹ › controls; `↑↓` move the
   selection and flip pages at the edges; search/filter changes jump back
   to page 1
@@ -172,4 +176,5 @@ Quit button, or `pkill -x oh-my-repos`.)
 - [x] M4: quick actions — copy URL, git clone, download ZIP, open on github.com
 - [x] M5: global hotkey, settings window, launch at login
 - [x] M5.5 (user request): paginated list (5/page), REST + ETag 304 caching to cut API usage
+- [x] M5.6 (user request): quick-filter redesign — All/Star chips, Framework language dropdown, Sort by Stars toggle
 - [ ] M6: polish — keyboard shortcuts, empty/error states, app icon

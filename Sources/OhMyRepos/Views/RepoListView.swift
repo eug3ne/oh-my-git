@@ -18,7 +18,9 @@ struct RepoListView: View {
             query: model.searchText.trimmingCharacters(in: .whitespacesAndNewlines),
             filter: model.filter,
             repos: model.repos,
-            pinned: model.pinnedIDs
+            pinned: model.pinnedIDs,
+            language: model.languageFilter,
+            sortByStars: model.sortByStars
         )
         let flat = sections.pinned + sections.rest
         let pageCount = max(1, (flat.count + pageSize - 1) / pageSize)
@@ -37,6 +39,12 @@ struct RepoListView: View {
         .onChange(of: model.filter) { _, _ in
             page = 1
         }
+        .onChange(of: model.languageFilter) { _, _ in
+            page = 1
+        }
+        .onChange(of: model.sortByStars) { _, _ in
+            page = 1
+        }
     }
 
     private var flatRepos: [Repo] {
@@ -44,7 +52,9 @@ struct RepoListView: View {
             query: model.searchText.trimmingCharacters(in: .whitespacesAndNewlines),
             filter: model.filter,
             repos: model.repos,
-            pinned: model.pinnedIDs
+            pinned: model.pinnedIDs,
+            language: model.languageFilter,
+            sortByStars: model.sortByStars
         )
         return sections.pinned + sections.rest
     }
@@ -105,25 +115,107 @@ struct RepoListView: View {
             }
     }
 
-    // MARK: - Filter row
+    // MARK: - Quick filters (click-activated chips + language dropdown)
 
     private func filterRow(matchCount: Int) -> some View {
-        HStack(spacing: 8) {
-            Picker("Filter", selection: $model.filter) {
-                ForEach(RepoFilter.allCases) { filter in
-                    Text(filter.label).tag(filter)
-                }
+        HStack(spacing: 6) {
+            filterChip("All", active: model.filter == .all) {
+                model.filter = .all
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            filterChip("Star", systemImage: "star.fill", active: model.filter == .starred) {
+                model.filter = .starred
+            }
 
-            Text(model.searchText.isEmpty && matchCount == model.repos.count
+            languageMenu
+
+            filterChip("Sort by Stars", systemImage: "star", active: model.sortByStars) {
+                model.sortByStars.toggle()
+            }
+
+            Spacer(minLength: 4)
+
+            Text(matchCount == model.repos.count && model.searchText.isEmpty && model.languageFilter == nil
                  ? "\(model.repos.count) repos"
                  : "\(matchCount) of \(model.repos.count)")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
+    }
+
+    private func filterChip(
+        _ title: String,
+        systemImage: String? = nil,
+        active: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                }
+                Text(title)
+            }
+            .font(.caption)
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(active ? Color.accentColor : Color.primary.opacity(0.08))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// "Framework ▾": dropdown of every primary language present in the
+    /// synced repos; picking one filters the list, checkmark marks the
+    /// active selection, "All Languages" clears it.
+    private var languageMenu: some View {
+        Menu {
+            Button {
+                model.languageFilter = nil
+            } label: {
+                if model.languageFilter == nil {
+                    Label("All Languages", systemImage: "checkmark")
+                } else {
+                    Text("All Languages")
+                }
+            }
+            Divider()
+            ForEach(model.availableLanguages, id: \.self) { language in
+                Button {
+                    model.languageFilter = language
+                } label: {
+                    if model.languageFilter == language {
+                        Label(language, systemImage: "checkmark")
+                    } else {
+                        Text(language)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Text(model.languageFilter ?? "Framework")
+                    .font(.caption)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .foregroundStyle(model.languageFilter != nil ? Color.white : Color.primary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(model.languageFilter != nil ? Color.accentColor : Color.primary.opacity(0.08))
+            )
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .frame(maxWidth: 130)
     }
 
     // MARK: - Paginated list

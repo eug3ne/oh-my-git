@@ -30,23 +30,30 @@ public enum SearchEngine {
         public var total: Int { pinned.count + rest.count }
     }
 
-    /// The list state for a given query/filter. Empty query → star-sorted
-    /// full list with pinned separated; searching → ranked matches with
-    /// pinned matches in their own section.
+    /// The list state for a given query/filter. Empty query → full list with
+    /// pinned separated, ordered by stars (or natural sync order when
+    /// `sortByStars` is false); searching → relevance-ranked matches with
+    /// pinned matches in their own section. An optional `language` narrows
+    /// candidates to one primary language.
     public static func sections(
         query: String,
         filter: RepoFilter,
         repos: [Repo],
-        pinned: Set<String>
+        pinned: Set<String>,
+        language: String? = nil,
+        sortByStars: Bool = true
     ) -> Sections {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidates = repos.filter { passes($0, filter: filter, pinned: pinned) }
+        var candidates = repos.filter { passes($0, filter: filter, pinned: pinned) }
+        if let language {
+            candidates = candidates.filter { $0.language == language }
+        }
 
         guard !trimmed.isEmpty else {
-            let sorted = candidates.sorted { $0.stars > $1.stars }
+            let ordered = sortByStars ? candidates.sorted { $0.stars > $1.stars } : candidates
             return Sections(
-                pinned: sorted.filter { pinned.contains($0.id) },
-                rest: sorted.filter { !pinned.contains($0.id) }
+                pinned: ordered.filter { pinned.contains($0.id) },
+                rest: ordered.filter { !pinned.contains($0.id) }
             )
         }
 
