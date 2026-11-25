@@ -119,6 +119,34 @@ private struct ConnectedView: View {
 
             RepoListView(model: model)
 
+            if let activity = model.activity {
+                HStack(spacing: 6) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text(activity)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let message = model.lastActionMessage {
+                Label(message, systemImage: "checkmark.circle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let actionError = model.lastActionError {
+                Label(actionError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             if let pausedUntil = model.pausedUntil {
                 Label(
                     "Paused until \(pausedUntil.formatted(date: .omitted, time: .shortened)) — rate limit",
@@ -143,6 +171,11 @@ private struct ConnectedView: View {
                     .foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            Text("⏎ open · ⌥⏎ clone · ⌘C copy URL · ⇧⌘C SSH · ⌘P pin")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             HStack(spacing: 12) {
                 Button {

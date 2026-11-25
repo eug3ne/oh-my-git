@@ -3,7 +3,8 @@ import OhMyReposKit
 import SwiftUI
 
 /// The full repo list: fuzzy search, scope filter, pinned section,
-/// keyboard-first navigation (↑↓ select, ⏎ open, ⌘P pin, Esc reset).
+/// keyboard-first navigation (↑↓ select, ⏎ open, ⌥⏎ clone, ⌘C copy URL,
+/// ⇧⌘C copy SSH, ⌘P pin, Esc reset).
 struct RepoListView: View {
     @ObservedObject var model: AppModel
     @FocusState private var searchFocused: Bool
@@ -32,6 +33,11 @@ struct RepoListView: View {
         return sections.pinned + sections.rest
     }
 
+    private var selectedRepo: Repo? {
+        guard let id = model.selectedRepoID else { return nil }
+        return flatRepos.first { $0.id == id }
+    }
+
     private var isSyncing: Bool {
         if case .syncing = model.syncState { return true }
         return false
@@ -55,15 +61,25 @@ struct RepoListView: View {
                 moveSelection(-1)
                 return .handled
             }
-            .onKeyPress(.return) {
-                openSelected()
-                return .handled
-            }
             .onKeyPress(.escape) {
                 handleEscape()
                 return .handled
             }
             .onKeyPress { press in
+                if press.key == .return {
+                    if press.modifiers.contains(.option) {
+                        cloneSelected()
+                    } else {
+                        openSelected()
+                    }
+                    return .handled
+                }
+                if press.characters == "c", press.modifiers.contains(.command) {
+                    // No row selected → let ⌘C copy the search text as usual.
+                    guard let repo = selectedRepo else { return .ignored }
+                    model.copyURL(repo, ssh: press.modifiers.contains(.shift))
+                    return .handled
+                }
                 if press.characters == "p", press.modifiers.contains(.command) {
                     togglePinSelected()
                     return .handled
@@ -143,8 +159,15 @@ struct RepoListView: View {
             repo: repo,
             pinned: pinned,
             isSelected: model.selectedRepoID == repo.id,
-            onOpen: { open(repo) },
-            onTogglePin: { model.togglePin(repo.id) }
+            isCloned: model.clonedIDs.contains(repo.id),
+            actions: RepoRowActions(
+                open: { open($0) },
+                togglePin: { model.togglePin($0.id) },
+                copyURL: { model.copyURL($0, ssh: $1) },
+                clone: { repo in Task { await model.cloneRepo(repo) } },
+                downloadZIP: { model.downloadZIP($0) },
+                reveal: { model.revealCloned($0) }
+            )
         )
     }
 
@@ -172,9 +195,13 @@ struct RepoListView: View {
     }
 
     private func openSelected() {
-        guard let id = model.selectedRepoID,
-              let repo = flatRepos.first(where: { $0.id == id }) else { return }
+        guard let repo = selectedRepo else { return }
         open(repo)
+    }
+
+    private func cloneSelected() {
+        guard let repo = selectedRepo else { return }
+        Task { await model.cloneRepo(repo) }
     }
 
     private func togglePinSelected() {
@@ -198,14 +225,26 @@ struct RepoListView: View {
     }
 }
 
+// MARK: - Row actions
+
+struct RepoRowActions {
+    let open: (Repo) -> Void
+    let togglePin: (Repo) -> Void
+    /// `Bool` selects SSH over HTTPS.
+    let copyURL: (Repo, Bool) -> Void
+    let clone: (Repo) -> Void
+    let downloadZIP: (Repo) -> Void
+    let reveal: (Repo) -> Void
+}
+
 // MARK: - Row
 
 private struct RepoRow: View {
     let repo: Repo
     let pinned: Bool
     let isSelected: Bool
-    let onOpen: () -> Void
-    let onTogglePin: () -> Void
+    let isCloned: Bool
+    let actions: RepoRowActions
 
     @State private var hovered = false
 
@@ -230,6 +269,11 @@ private struct RepoRow: View {
                                 .font(.caption2)
                                 .foregroundStyle(.orange)
                         }
+                        if isCloned {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.green)
+                        }
                     }
                     if let description = repo.description, !description.isEmpty {
                         Text(description)
@@ -250,10 +294,12 @@ private struct RepoRow: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture(perform: onOpen)
+            .onTapGesture(perform: { actions.open(repo) })
 
             if hovered || pinned {
-                Button(action: onTogglePin) {
+                Button {
+                    actions.togglePin(repo)
+                } label: {
                     Image(systemName: pinned ? "pin.slash" : "pin")
                         .font(.caption)
                         .foregroundStyle(pinned ? .orange : .secondary)
@@ -274,12 +320,27 @@ private struct RepoRow: View {
         )
         .onHover { hovered = $0 }
         .contextMenu {
-            Button(pinned ? "Unpin" : "Pin") {
-                onTogglePin()
+            Button("Open on GitHub") {
+                actions.open(repo)
             }
             Divider()
-            Button("Open on GitHub") {
-                onOpen()
+            Button("Copy HTTPS URL") {
+                actions.copyURL(repo, false)
+            }
+            Button("Copy SSH URL") {
+                actions.copyURL(repo, true)
+            }
+            Divider()
+            Button("Clone to \(CloneService.defaultRootName)…") {
+                actions.clone(repo)
+            }
+            if isCloned {
+                Button("Reveal in Finder") {
+                    actions.reveal(repo)
+                }
+            }
+            Button("Download ZIP") {
+                actions.downloadZIP(repo)
             }
         }
     }

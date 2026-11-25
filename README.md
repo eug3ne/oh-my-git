@@ -55,8 +55,15 @@ To build a debug version instead: `Scripts/install.sh debug`
 - **Search** — fuzzy across name, owner, description, language, and topics;
   multi-word queries are AND-matched
 - **Filters** — All / Starred / Owned / Pinned chips
-- **Keyboard-first** — `↑↓` select, `⏎` open on github.com, `⌘P` pin/unpin
-  the selection, `Esc` clear search (or close when already empty)
+- **Keyboard-first** — `↑↓` select · `⏎` open on github.com · `⌥⏎` clone ·
+  `⌘C` copy HTTPS URL · `⇧⌘C` copy SSH URL · `⌘P` pin/unpin the selection ·
+  `Esc` clear search (or close when already empty)
+- **Quick actions** (right-click any repo, or use the shortcuts above):
+  - **Copy HTTPS/SSH URL**
+  - **Clone to `~/OpenProjects`** — runs `git clone`, reveals the folder in
+    Finder, sends a completion notification, and badges the row as cloned;
+    cloning an already-cloned repo just reveals it
+  - **Download ZIP** — the repo's default-branch archive via your browser
 - **Pin** — hover a row (or right-click) for the pin button; pinned repos
   get their own section at the top and persist across restarts
 - **⌘R** — re-sync on demand; the popover also auto-syncs in the
@@ -64,8 +71,9 @@ To build a debug version instead: `Scripts/install.sh debug`
 - **Disconnect** — removes the token from the Keychain and clears the cache
 - **Quit** — bottom row of the popover
 
-Cloning, URL copying, ZIP download, and the global hotkey arrive with
-Milestones 4–5.
+Cloning, URL copying, and ZIP download are in; the global hotkey and a
+settings window (clone folder, shallow-clone toggle) arrive with
+Milestone 5.
 
 ### Known quirk
 
@@ -148,6 +156,6 @@ Quit button, or `pkill -x oh-my-repos`.)
 - [x] M1: SwiftPM skeleton, menu bar icon, popover, .app bundling
 - [x] M2: GitHub PAT auth (Keychain), GraphQL fetch of starred + owned repos, disk cache
 - [x] M3: fuzzy search, full repo list, filters, pin/bookmark, keyboard navigation
-- [ ] M4: quick actions — copy URL, git clone, download ZIP, open on github.com
+- [x] M4: quick actions — copy URL, git clone, download ZIP, open on github.com
 - [ ] M5: global hotkey, settings window, launch at login
 - [ ] M6: polish — keyboard shortcuts, empty/error states, app icon
