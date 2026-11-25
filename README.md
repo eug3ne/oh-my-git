@@ -47,7 +47,8 @@ To build a debug version instead: `Scripts/install.sh debug`
 
 ## Usage
 
-- **Open the popover** — click the ⭐ icon; the search box takes focus
+- **Open the popover** — click the ⭐ icon, or press the global hotkey
+  (**⌘⇧Space** by default) from anywhere in macOS
 - **Connect** — first use: paste a read-only GitHub Personal Access Token
   and hit **Connect**. The token goes straight into your macOS Keychain and
   your repos sync immediately (with live progress; large lists stream in
@@ -71,9 +72,12 @@ To build a debug version instead: `Scripts/install.sh debug`
 - **Disconnect** — removes the token from the Keychain and clears the cache
 - **Quit** — bottom row of the popover
 
-Cloning, URL copying, and ZIP download are in; the global hotkey and a
-settings window (clone folder, shallow-clone toggle) arrive with
-Milestone 5.
+**Settings** (popover footer → Settings…) cover the hotkey recorder, the
+clone folder, shallow clones, auto-refresh interval, and **Launch at
+login** (via macOS SMAppService — visible in System Settings → Login
+Items).
+
+Polish items (app icon, refinements) land with Milestone 6.
 
 ### Known quirk
 
@@ -157,5 +161,5 @@ Quit button, or `pkill -x oh-my-repos`.)
 - [x] M2: GitHub PAT auth (Keychain), GraphQL fetch of starred + owned repos, disk cache
 - [x] M3: fuzzy search, full repo list, filters, pin/bookmark, keyboard navigation
 - [x] M4: quick actions — copy URL, git clone, download ZIP, open on github.com
-- [ ] M5: global hotkey, settings window, launch at login
+- [x] M5: global hotkey, settings window, launch at login
 - [ ] M6: polish — keyboard shortcuts, empty/error states, app icon

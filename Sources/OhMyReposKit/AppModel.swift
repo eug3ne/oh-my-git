@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 
 /// Central state for the app: connection, synced repos, cache, search, pins.
 @MainActor
@@ -30,6 +31,36 @@ public final class AppModel: ObservableObject {
     @Published public private(set) var lastActionError: String?
     @Published public var clonedIDs: Set<String> = []
 
+    // Milestone 5: settings (persisted in UserDefaults via didSet).
+    @Published public var cloneFolder: String {
+        didSet { UserDefaults.standard.set(cloneFolder, forKey: Self.cloneFolderKey) }
+    }
+    @Published public var shallowClone: Bool {
+        didSet { UserDefaults.standard.set(shallowClone, forKey: Self.shallowCloneKey) }
+    }
+    @Published public var refreshIntervalMinutes: Int {
+        didSet { UserDefaults.standard.set(refreshIntervalMinutes, forKey: Self.refreshIntervalKey) }
+    }
+    @Published public var launchAtLogin: Bool {
+        didSet {
+            guard launchAtLogin != (SMAppService.mainApp.status == .enabled) else { return }
+            do {
+                if launchAtLogin {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
+                launchAtLoginError = nil
+            } catch {
+                launchAtLogin = !launchAtLogin // revert; didSet guard breaks the loop
+                launchAtLoginError = error.localizedDescription
+            }
+        }
+    }
+    @Published public private(set) var hotKeyCode: UInt32
+    @Published public private(set) var hotKeyModifiers: UInt32
+    @Published public private(set) var launchAtLoginError: String?
+
     // Milestone 3: search, filter, selection, pins.
     @Published public var searchText = ""
     @Published public var filter: RepoFilter = .all
@@ -46,8 +77,29 @@ public final class AppModel: ObservableObject {
     private var lastGoodRepos: [Repo] = []
     private static let pinnedDefaultsKey = "pinnedRepoIDs"
     private static let clonedDefaultsKey = "clonedRepoIDs"
+    private static let cloneFolderKey = "cloneFolder"
+    private static let shallowCloneKey = "shallowClone"
+    private static let refreshIntervalKey = "refreshIntervalMinutes"
+    private static let hotKeyCodeKey = "hotKeyCode"
+    private static let hotKeyModifiersKey = "hotKeyModifiers"
 
     public init() {
+        let defaults = UserDefaults.standard
+        defaults.register(defaults: [
+            Self.cloneFolderKey: CloneService.defaultRoot.path,
+            Self.shallowCloneKey: false,
+            Self.refreshIntervalKey: 15,
+            Self.hotKeyCodeKey: 49, // kVK_ANSI_Space
+            Self.hotKeyModifiersKey: Int(HotKeyModifier.command | HotKeyModifier.shift),
+        ])
+
+        cloneFolder = defaults.string(forKey: Self.cloneFolderKey) ?? CloneService.defaultRoot.path
+        shallowClone = defaults.bool(forKey: Self.shallowCloneKey)
+        refreshIntervalMinutes = defaults.integer(forKey: Self.refreshIntervalKey)
+        hotKeyCode = UInt32(max(defaults.integer(forKey: Self.hotKeyCodeKey), 1))
+        hotKeyModifiers = UInt32(max(defaults.integer(forKey: Self.hotKeyModifiersKey), 0))
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+
         hasToken = KeychainStore.loadToken() != nil
         pinnedIDs = Set(UserDefaults.standard.stringArray(forKey: Self.pinnedDefaultsKey) ?? [])
         clonedIDs = Set(UserDefaults.standard.stringArray(forKey: Self.clonedDefaultsKey) ?? [])
@@ -61,6 +113,7 @@ public final class AppModel: ObservableObject {
                 $0 > 0 ? Date(timeIntervalSince1970: $0) : nil
             }
         }
+        startAutoRefreshLoop()
     }
 
     // MARK: - Derived
@@ -86,6 +139,19 @@ public final class AppModel: ObservableObject {
         return text
     }
 
+    /// Clone folder with ~ abbreviation for display.
+    public var cloneFolderDisplay: String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return cloneFolder.hasPrefix(home)
+            ? "~" + cloneFolder.dropFirst(home.count)
+            : cloneFolder
+    }
+
+    /// Human-readable global hotkey, e.g. "⌘⇧Space".
+    public var hotKeyLabel: String {
+        HotKeyFormatter.label(keyCode: hotKeyCode, modifiers: hotKeyModifiers)
+    }
+
     // MARK: - Search state
 
     /// Called whenever the popover opens: fresh search box, fresh selection.
@@ -102,6 +168,17 @@ public final class AppModel: ObservableObject {
             pinnedIDs.insert(repoID)
         }
         UserDefaults.standard.set(Array(pinnedIDs), forKey: Self.pinnedDefaultsKey)
+    }
+
+    // MARK: - Hotkey (Milestone 5)
+
+    /// Called by the settings hotkey recorder.
+    public func setHotkey(keyCode: UInt32, modifiers: UInt32) {
+        hotKeyCode = keyCode
+        hotKeyModifiers = modifiers
+        UserDefaults.standard.set(Int(keyCode), forKey: Self.hotKeyCodeKey)
+        UserDefaults.standard.set(Int(modifiers), forKey: Self.hotKeyModifiersKey)
+        NotificationCenter.default.post(name: .hotkeySettingsChanged, object: nil)
     }
 
     // MARK: - Quick actions (Milestone 4)
@@ -124,11 +201,12 @@ public final class AppModel: ObservableObject {
         lastActionError = nil
     }
 
-    /// Clones into the default root; reveals in Finder and notifies on
+    /// Clones into the configured folder; reveals in Finder and notifies on
     /// completion. Already-cloned repos are just revealed.
     public func cloneRepo(_ repo: Repo) async {
         do {
-            let root = try CloneService.ensureDefaultRoot()
+            let root = URL(fileURLWithPath: cloneFolder, isDirectory: true)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let destination = CloneService.destination(for: repo, root: root)
 
             if FileManager.default.fileExists(atPath: destination.path) {
@@ -140,7 +218,7 @@ public final class AppModel: ObservableObject {
             }
 
             activity = "Cloning \(repo.nameWithOwner)…"
-            let cloned = try await CloneService.clone(repo, into: destination, shallow: false)
+            let cloned = try await CloneService.clone(repo, into: destination, shallow: shallowClone)
             activity = nil
             markCloned(repo.id)
 
@@ -161,7 +239,7 @@ public final class AppModel: ObservableObject {
 
     /// Reveals the cloned folder in Finder, if it exists locally.
     public func revealCloned(_ repo: Repo) {
-        guard let root = try? CloneService.ensureDefaultRoot() else { return }
+        let root = URL(fileURLWithPath: cloneFolder, isDirectory: true)
         let destination = CloneService.destination(for: repo, root: root)
         if FileManager.default.fileExists(atPath: destination.path) {
             markCloned(repo.id)
@@ -224,7 +302,8 @@ public final class AppModel: ObservableObject {
         guard hasToken else { return }
         guard !isSyncing else { return }
         if let until = cooldownUntil, until > Date() { return }
-        let stale = lastSync.map { Date().timeIntervalSince($0) > 15 * 60 } ?? true
+        let interval = TimeInterval(max(refreshIntervalMinutes, 5)) * 60
+        let stale = lastSync.map { Date().timeIntervalSince($0) > interval } ?? true
         let quotaMissing = quota == nil && !hasAttemptedQuotaBootstrap
         if stale || quotaMissing {
             hasAttemptedQuotaBootstrap = true
@@ -287,6 +366,18 @@ public final class AppModel: ObservableObject {
     }
 
     // MARK: - Helpers
+
+    /// Keeps data fresh even when the popover is never opened: ticks every
+    /// 5 minutes and re-syncs when the cache is older than the interval.
+    private func startAutoRefreshLoop() {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                guard let self, self.hasToken else { continue }
+                await self.refreshIfStale()
+            }
+        }
+    }
 
     private var isSyncing: Bool {
         if case .syncing = syncState { return true }

@@ -160,6 +160,7 @@ struct RepoListView: View {
             pinned: pinned,
             isSelected: model.selectedRepoID == repo.id,
             isCloned: model.clonedIDs.contains(repo.id),
+            cloneLabel: model.cloneFolderDisplay,
             actions: RepoRowActions(
                 open: { open($0) },
                 togglePin: { model.togglePin($0.id) },
@@ -244,6 +245,7 @@ private struct RepoRow: View {
     let pinned: Bool
     let isSelected: Bool
     let isCloned: Bool
+    let cloneLabel: String
     let actions: RepoRowActions
 
     @State private var hovered = false
@@ -331,7 +333,7 @@ private struct RepoRow: View {
                 actions.copyURL(repo, true)
             }
             Divider()
-            Button("Clone to \(CloneService.defaultRootName)…") {
+            Button("Clone to \(cloneLabel)…") {
                 actions.clone(repo)
             }
             if isCloned {

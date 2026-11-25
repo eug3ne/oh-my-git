@@ -78,7 +78,7 @@ private struct ConnectView: View {
             Spacer(minLength: 0)
 
             Divider()
-            FooterButtons()
+            FooterButtons(model: model)
         }
         .padding(20)
     }
@@ -197,7 +197,7 @@ private struct ConnectedView: View {
             .controlSize(.small)
 
             Divider()
-            FooterButtons()
+            FooterButtons(model: model)
         }
         .padding(16)
     }
@@ -206,13 +206,18 @@ private struct ConnectedView: View {
 // MARK: - Shared footer
 
 private struct FooterButtons: View {
+    let model: AppModel
+
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Button("GitHub") {
                 NSWorkspace.shared.open(URL(string: "https://github.com")!)
             }
             Button("Project repo") {
                 NSWorkspace.shared.open(URL(string: "https://github.com/eug3ne/oh-my-git")!)
+            }
+            Button("Settings…") {
+                SettingsWindowController.shared.show(model: model)
             }
             Button("Quit") {
                 NSApp.terminate(nil)

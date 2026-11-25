@@ -19,10 +19,21 @@ struct OhMyReposApp {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
     private var controller: MenuBarController?
+    private var hotKeyManager: HotKeyManager?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installEditMenu()
         controller = MenuBarController(model: model)
+
+        // Global hotkey toggles the popover from anywhere in macOS.
+        let hotKeys = HotKeyManager()
+        hotKeys.updateHandler { [weak self] in
+            MainActor.assumeIsolated {
+                self?.controller?.togglePopover(nil)
+            }
+        }
+        hotKeys.refresh()
+        hotKeyManager = hotKeys
     }
 
     /// Accessory apps have no visible menu bar, so ⌘C/⌘V/⌘A key equivalents

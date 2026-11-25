@@ -57,6 +57,21 @@ final class MenuBarController: NSObject {
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        togglePopover(sender)
+    }
+
+    /// Shared toggle used by both the status item click and the global hotkey.
+    /// Pass nil to anchor on the status item button.
+    func togglePopover(_ sender: NSStatusBarButton?) {
+        let button: NSStatusBarButton
+        if let sender {
+            button = sender
+        } else if let itemButton = statusItem.button {
+            button = itemButton
+        } else {
+            return
+        }
+
         if popover.isShown {
             popover.performClose(nil)
             return
@@ -65,7 +80,7 @@ final class MenuBarController: NSObject {
         // Never overflow the screen: clamp the height to the visible frame
         // of the screen the status item lives on.
         var size = popoverSize
-        if let screen = sender.window?.screen ?? NSScreen.main {
+        if let screen = button.window?.screen ?? NSScreen.main {
             size.height = min(size.height, screen.visibleFrame.height - 16)
         }
         popover.contentViewController?.preferredContentSize = size
@@ -75,7 +90,7 @@ final class MenuBarController: NSObject {
         model.handlePopoverOpened()
         Task { await model.refreshIfStale() }
 
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // Bring the app forward so the popover can take keyboard focus.
         NSApp.activate(ignoringOtherApps: true)
     }
