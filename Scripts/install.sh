@@ -92,6 +92,11 @@ else
     echo "Note: assets/AppIcon.icns missing — bundle keeps the generic icon (run Scripts/make-icon.sh)."
 fi
 
+# Menu bar art — regenerate from any image via Scripts/make-menubar-icon.sh
+if [[ -f "$ROOT/assets/menubar-icon.png" ]]; then
+    cp "$ROOT/assets/menubar-icon.png" "$APP_DIR/Contents/Resources/MenuBarIcon.png"
+fi
+
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

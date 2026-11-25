@@ -21,10 +21,10 @@ final class MenuBarController: NSObject {
         super.init()
 
         if let button = statusItem.button {
-            button.image = NSImage(
-                systemSymbolName: "star.circle",
-                accessibilityDescription: "oh-my-repos"
-            )
+            // Bundled art when running from the .app bundle; star symbol
+            // fallback for bare `swift run` (no Resources directory there).
+            button.image = Self.menuBarIcon()
+                ?? NSImage(systemSymbolName: "star.circle", accessibilityDescription: "oh-my-repos")
             button.action = #selector(statusItemClicked(_:))
             button.target = self
         }
@@ -48,6 +48,19 @@ final class MenuBarController: NSObject {
             name: .dismissRepoPopover,
             object: nil
         )
+    }
+
+    /// Bundled menu bar art (Contents/Resources/MenuBarIcon.png), aspect-fit
+    /// into an 18×18 pt status-item box. nil when the art is missing (plain
+    /// `swift run`) so the star symbol is used instead.
+    private static func menuBarIcon() -> NSImage? {
+        guard let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "png"),
+              let icon = NSImage(contentsOf: url) else { return nil }
+        let box: CGFloat = 18
+        let ratio = min(box / max(icon.size.width, 1), box / max(icon.size.height, 1))
+        icon.size = NSSize(width: icon.size.width * ratio, height: icon.size.height * ratio)
+        icon.accessibilityDescription = "oh-my-repos"
+        return icon
     }
 
     @objc private func handleDismissRequest() {

@@ -12,7 +12,7 @@ actions instead of repo monitoring.
 
 - **Fetch Starred + Owned repos** — everything you starred or own, fetched via
   GitHub GraphQL and cached locally for instant, offline-friendly search
-- **Menu bar + Global hotkey** — click the ⭐ icon or press the hotkey
+- **Menu bar + Global hotkey** — click the **oh-my-git icon** or press the hotkey
   (default ⌘⇧Space) from anywhere
 - **Advanced & Fuzzy search** — across name, owner, description, language,
   and topics
@@ -42,13 +42,13 @@ actions instead of repo monitoring.
    open build/App/oh-my-git.app
    ```
 
-3. Look for the **⭐ circle icon** in your menu bar (top right).
+3. Look for the **oh-my-git icon** in your menu bar (top right).
 
 To build a debug version instead: `Scripts/install.sh debug`
 
 ## Usage
 
-- **Open the popover** — click the ⭐ icon, or press the global hotkey
+- **Open the popover** — click the **oh-my-git icon**, or press the global hotkey
   (**⌘⇧Space** by default) from anywhere in macOS
 - **Connect** — first use: paste a read-only GitHub Personal Access Token
   and hit **Connect**. The token goes straight into your macOS Keychain and
