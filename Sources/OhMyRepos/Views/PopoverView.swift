@@ -105,8 +105,27 @@ private struct ConnectedView: View {
                 Spacer()
                 if isSyncing {
                     ProgressView()
-                        .controlSize(.small)
+                        .controlSize(.mini)
                 }
+                Button {
+                    Task { await model.sync() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(isSyncing)
+                .help("Refresh (⌘R)")
+
+                Button {
+                    model.disconnect()
+                } label: {
+                    Image(systemName: "rectangle.portrait.and.arrow.right")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("Disconnect — removes the token and clears the cache")
             }
 
             if case .failed(let message) = model.syncState {
@@ -176,25 +195,6 @@ private struct ConnectedView: View {
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-
-            HStack(spacing: 12) {
-                Button {
-                    Task { await model.sync() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .keyboardShortcut("r", modifiers: .command)
-                .disabled(isSyncing)
-
-                Button(role: .destructive) {
-                    model.disconnect()
-                } label: {
-                    Text("Disconnect")
-                }
-
-                Spacer()
-            }
-            .controlSize(.small)
 
             Divider()
             FooterButtons(model: model)
