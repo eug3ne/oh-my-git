@@ -1,9 +1,15 @@
+<div align="center">
+
+<img src="assets/logo.jpg" alt="oh-my-repos logo" width="256">
+
 # oh-my-repos
 
 A native macOS menu bar app to instantly find, copy, and clone any GitHub
 repository you've starred or own. Inspired by
 [RepoBar](https://github.com/steipete/RepoBar), focused on search + quick
 actions instead of repo monitoring.
+
+</div>
 
 ## Features (planned)
 
@@ -84,7 +90,9 @@ clone folder, shallow clones, auto-refresh interval, and **Launch at
 login** (via macOS SMAppService — visible in System Settings → Login
 Items).
 
-Polish items (app icon, refinements) land with Milestone 6.
+Remaining polish (refinements) lands with Milestone 6; the app icon is
+already in — regenerate it any time with `Scripts/make-icon.sh` from
+`assets/icon.jpg`.
 
 ### Known quirk
 
@@ -187,6 +195,7 @@ Sources/OhMyReposWidget/      # WidgetKit extension (small + medium)
 Tests/OhMyReposKitTests/      # swift-testing suite
 Scripts/install.sh            # build + bundle app & widget + codesign
 Scripts/run-tests.sh          # test runner (CLT-compatible)
+Scripts/make-icon.sh          # pack assets/icon.jpg into assets/AppIcon.icns
 build/App/oh-my-repos.app     # output bundle with PlugIns/widget.appex
 ```
 
@@ -208,6 +217,9 @@ Quit button, or `pkill -x oh-my-repos`.)
 - [x] M5: global hotkey, settings window, launch at login
 - [x] M5.5 (user request): paginated list (5/page), REST + ETag 304 caching to cut API usage
 - [x] M5.6 (user request): quick-filter redesign — All/Star chips, Framework language dropdown, Sort by Stars toggle
-- [ ] M6: polish — keyboard shortcuts, empty/error states, app icon
+- [ ] M6: polish — keyboard shortcuts, empty/error states
 - [x] M7 (user request): Notification Center widget — small & medium sizes,
       pinned/top repos, auto-reload on sync and pin changes
+- [x] M8 (user request): app icon — custom art (`assets/icon.jpg`) packed by
+      `Scripts/make-icon.sh` into `assets/AppIcon.icns`, bundled via
+      `CFBundleIconFile`

@@ -36,7 +36,7 @@ else
 fi
 
 rm -rf "$APP_DIR"
-mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/PlugIns"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/PlugIns" "$APP_DIR/Contents/Resources"
 
 # ---------------------------------------------------------------------------
 # Widget extension bundle (.appex)
@@ -85,6 +85,13 @@ codesign --force --sign "$SIGN_ID" "$WIDGET_DIR"
 # ---------------------------------------------------------------------------
 cp "$BIN" "$APP_DIR/Contents/MacOS/$APP_NAME"
 
+# App icon — regenerate from assets/icon.jpg via Scripts/make-icon.sh
+if [[ -f "$ROOT/assets/AppIcon.icns" ]]; then
+    cp "$ROOT/assets/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+else
+    echo "Note: assets/AppIcon.icns missing — bundle keeps the generic icon (run Scripts/make-icon.sh)."
+fi
+
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -106,6 +113,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <string>1</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon.icns</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
