@@ -209,20 +209,39 @@ private struct FooterButtons: View {
     let model: AppModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button("GitHub") {
+        HStack(spacing: 8) {
+            footerButton("GitHub", systemImage: "safari", help: "Open github.com") {
                 NSWorkspace.shared.open(URL(string: "https://github.com")!)
             }
-            Button("Project repo") {
+            footerButton("Project repo", systemImage: "chevron.left.forwardslash.chevron.right", help: "Open eug3ne/oh-my-git on GitHub") {
                 NSWorkspace.shared.open(URL(string: "https://github.com/eug3ne/oh-my-git")!)
             }
-            Button("Settings…") {
+
+            Spacer(minLength: 8)
+
+            footerButton("Settings…", systemImage: "gearshape", help: "Open Settings (⌘,)") {
                 SettingsWindowController.shared.show(model: model)
             }
-            Button("Quit") {
+            .keyboardShortcut(",", modifiers: .command)
+
+            footerButton("Quit", systemImage: "power", help: "Quit oh-my-repos (⌘Q)") {
                 NSApp.terminate(nil)
             }
+            .keyboardShortcut("q", modifiers: .command)
         }
         .controlSize(.small)
+    }
+
+    /// Native macOS push button: small bordered style, symbol + title.
+    private func footerButton(
+        _ title: String,
+        systemImage: String,
+        help: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+        }
+        .help(help)
     }
 }
