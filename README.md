@@ -1,28 +1,23 @@
 <div align="center">
-
 <img src="assets/logo.jpg" alt="oh-my-repos logo" width="256">
-
-# oh-my-repos
-
-A native macOS menu bar app to instantly find, copy, and clone any GitHub
-repository you've starred or own. Inspired by
-[RepoBar](https://github.com/steipete/RepoBar), focused on search + quick
-actions instead of repo monitoring.
-
 </div>
 
-## Features (planned)
+# oh-my-git
 
-- **Starred + owned repos** — everything you starred or own, fetched via
+A native macOS menu bar app to instantly find, copy, and clone any GitHub
+repository you've starred or own. Inspired by focused on search + quick
+actions instead of repo monitoring.
+
+## Features 
+
+- **Fetch Starred + Owned repos** — everything you starred or own, fetched via
   GitHub GraphQL and cached locally for instant, offline-friendly search
-- **Menu bar + global hotkey** — click the ⭐ icon or press the hotkey
+- **Menu bar + Global hotkey** — click the ⭐ icon or press the hotkey
   (default ⌘⇧Space) from anywhere
-- **Advanced fuzzy search** — across name, owner, description, language,
+- **Advanced & Fuzzy search** — across name, owner, description, language,
   and topics
-- **Quick actions** — copy HTTPS/SSH URL, git clone into a default folder,
-  download ZIP, open on github.com
-- **Pin / bookmark** — keep favorite repos pinned at the top
-- **Keychain-stored API token** — no credentials in plain files
+- **Quick action & Pin / bookmarks** — keep favorite repos pinned at the top, copy HTTPS/SSH URL, git clone into a default folder
+- **Keychain-stored token** — secure API credentials using macOS encrypted system
 
 ## Requirements
 
@@ -38,13 +33,13 @@ actions instead of repo monitoring.
    Scripts/install.sh
    ```
 
-   The bundle lands in `build/App/oh-my-repos.app`, ad-hoc code-signed so
+   The bundle lands in `build/App/oh-my-git.app`, ad-hoc code-signed so
    it launches locally without Gatekeeper prompts.
 
 2. Launch it:
 
    ```sh
-   open build/App/oh-my-repos.app
+   open build/App/oh-my-git.app
    ```
 
 3. Look for the **⭐ circle icon** in your menu bar (top right).
@@ -74,7 +69,7 @@ To build a debug version instead: `Scripts/install.sh debug`
   `Esc` clear search (or close when already empty)
 - **Quick actions** (right-click any repo, or use the shortcuts above):
   - **Copy HTTPS/SSH URL**
-  - **Clone to `~/OpenProjects`** — runs `git clone`, reveals the folder in
+  - **Clone to `~/{DIR}`** — runs `git clone`, reveals the folder in
     Finder, sends a completion notification, and badges the row as cloned;
     cloning an already-cloned repo just reveals it
   - **Download ZIP** — the repo's default-branch archive via your browser
@@ -90,16 +85,12 @@ clone folder, shallow clones, auto-refresh interval, and **Launch at
 login** (via macOS SMAppService — visible in System Settings → Login
 Items).
 
-Remaining polish (refinements) lands with Milestone 6; the app icon is
-already in — regenerate it any time with `Scripts/make-icon.sh` from
-`assets/icon.jpg`.
-
-### Known quirk
+## Known quirk
 
 The app is ad-hoc code-signed, so after rebuilding it, macOS may ask once
-for Keychain access to the stored token — click **Always Allow**.
+for Keychain access to the stored token — click **Always Allow** so avoid random pop ups.
 
-## How fetching works (adapted from RepoBar)
+## How fetching works
 
 - **Cache-first** — the popover renders from the local cache instantly;
   GitHub is only asked when data is stale (interval configurable, 15 min
@@ -120,7 +111,7 @@ for Keychain access to the stored token — click **Always Allow**.
 - **Stale-safe** — a failed sync never wipes good cached data; the view keeps
   showing the last good list with its age
 
-## Widget (Notification Center)
+## Widget (for Notification Center) - Coming Soon
 
 The app ships with a **WidgetKit extension** — pin it to the Notification
 Center sidebar or the desktop:
@@ -145,7 +136,7 @@ profile in the browser.
 > Apple Development certificate. Fix: install Xcode, add your Apple ID in
 > Settings → Accounts, and let it create a Development certificate;
 > `Scripts/install.sh` then picks the identity up automatically
-> (it also keeps `/Applications/oh-my-repos.app` in sync, since widgets
+> (it also keeps `/Applications/oh-my-git.app` in sync, since widgets
 > only register from there).
 
 ## GitHub token setup
@@ -195,31 +186,14 @@ Sources/OhMyReposWidget/      # WidgetKit extension (small + medium)
 Tests/OhMyReposKitTests/      # swift-testing suite
 Scripts/install.sh            # build + bundle app & widget + codesign
 Scripts/run-tests.sh          # test runner (CLT-compatible)
-Scripts/make-icon.sh          # pack assets/icon.jpg into assets/AppIcon.icns
 build/App/oh-my-repos.app     # output bundle with PlugIns/widget.appex
 ```
 
 Rebuild and relaunch after code changes:
 
 ```sh
-Scripts/install.sh && open build/App/oh-my-repos.app
+Scripts/install.sh && open build/App/oh-my-git.app
 ```
 
 (If the old instance is still running, quit it first via the popover's
-Quit button, or `pkill -x oh-my-repos`.)
-
-## Roadmap
-
-- [x] M1: SwiftPM skeleton, menu bar icon, popover, .app bundling
-- [x] M2: GitHub PAT auth (Keychain), GraphQL fetch of starred + owned repos, disk cache
-- [x] M3: fuzzy search, full repo list, filters, pin/bookmark, keyboard navigation
-- [x] M4: quick actions — copy URL, git clone, download ZIP, open on github.com
-- [x] M5: global hotkey, settings window, launch at login
-- [x] M5.5 (user request): paginated list (5/page), REST + ETag 304 caching to cut API usage
-- [x] M5.6 (user request): quick-filter redesign — All/Star chips, Framework language dropdown, Sort by Stars toggle
-- [ ] M6: polish — keyboard shortcuts, empty/error states
-- [x] M7 (user request): Notification Center widget — small & medium sizes,
-      pinned/top repos, auto-reload on sync and pin changes
-- [x] M8 (user request): app icon — custom art (`assets/icon.jpg`) packed by
-      `Scripts/make-icon.sh` into `assets/AppIcon.icns`, bundled via
-      `CFBundleIconFile`
+Quit button, or `pkill -x oh-my-git`.)
