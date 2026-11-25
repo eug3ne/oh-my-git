@@ -2,7 +2,7 @@ import Foundation
 
 enum GitHubError: LocalizedError, Equatable {
     case invalidToken
-    case rateLimited
+    case rateLimited(until: Date?)
     case server(Int)
     case graphql(String)
     case badResponse(String)
@@ -11,7 +11,10 @@ enum GitHubError: LocalizedError, Equatable {
         switch self {
         case .invalidToken:
             return "GitHub rejected this token (401) — check it or create a new one."
-        case .rateLimited:
+        case .rateLimited(let until):
+            if let until {
+                return "GitHub rate limit reached — paused until \(until.formatted(date: .omitted, time: .shortened))."
+            }
             return "GitHub rate limit reached — try again in a few minutes."
         case .server(let code):
             if code == 502 || code == 503 || code == 504 {
@@ -27,16 +30,41 @@ enum GitHubError: LocalizedError, Equatable {
 }
 
 /// Fetches the viewer's starred + owned repositories from the GitHub GraphQL API.
-/// Starred and owned run as separate, lighter queries — each paginates on its
-/// own and retries automatically when GitHub's gateway hiccups (502/503/504).
-struct GitHubClient {
+///
+/// Fetch policy adapted from RepoBar (MIT):
+/// - every response's `X-RateLimit-*` headers update a quota snapshot;
+/// - rate-limit responses impose a cooldown derived from
+///   `max(Retry-After, X-RateLimit-Reset)`; requests fail fast while paused;
+/// - 502/503/504 are transient and retried with backoff, never cooled down;
+/// - HTTP-200-with-GraphQL-errors is never treated as success;
+/// - failures leave the caller's cached data untouched (stale-safe).
+@MainActor
+final class GitHubClient {
     struct SyncResult {
         let login: String
         let repos: [Repo]
     }
 
-    let token: String
+    private let token: String
     private let endpoint = URL(string: "https://api.github.com/graphql")!
+
+    /// Last observed GraphQL quota, from response headers.
+    private(set) var quota: RateLimitSnapshot?
+    /// While in the future, every request fails fast with `.rateLimited`.
+    private(set) var blockedUntil: Date?
+
+    init(token: String, seed quota: RateLimitSnapshot? = nil, seedCooldownUntil: Date? = nil) {
+        self.token = token
+        self.quota = quota
+        // Seeded from the persisted cache: stay paused across app restarts
+        // until GitHub's window actually resets.
+        if let reset = quota?.reset, quota?.remaining == 0, reset > Date() {
+            blockedUntil = reset
+        }
+        if let seedCooldownUntil, seedCooldownUntil > Date() {
+            blockedUntil = max(blockedUntil ?? seedCooldownUntil, seedCooldownUntil)
+        }
+    }
 
     // MARK: - Response shapes
 
@@ -56,6 +84,7 @@ struct GitHubClient {
 
     private struct GraphQLError: Codable {
         let message: String
+        let type: String?
     }
 
     private struct RESTError: Codable {
@@ -187,7 +216,7 @@ struct GitHubClient {
                 return try await request(query: query, variables: variables)
             } catch let error as GitHubError {
                 guard case .server(let code) = error, code == 502 || code == 503 || code == 504 else {
-                    throw error // 401/403/GraphQL errors are not transient — fail fast.
+                    throw error // Rate limits, auth and GraphQL errors fail fast.
                 }
                 lastFailure = error
             }
@@ -199,6 +228,9 @@ struct GitHubClient {
     }
 
     private func request(query: String, variables: [String: String]) async throws -> GraphQLResponse {
+        // Budget gate: refuse to spend network while a rate-limit cooldown runs.
+        try checkBudget()
+
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -212,29 +244,100 @@ struct GitHubClient {
         guard let http = urlResponse as? HTTPURLResponse else {
             throw GitHubError.badResponse("no HTTP response")
         }
+
+        // Track quota from every response's headers (RepoBar-style).
+        if let snapshot = RateLimitSnapshot.from(response: http) {
+            quota = snapshot
+        }
+
         switch http.statusCode {
         case 200:
-            break
+            let decoded = try JSONDecoder().decode(GraphQLResponse.self, from: data)
+            if let error = decoded.errors?.first {
+                // HTTP-200 error envelopes are never a success.
+                if isRateLimit(error: error) {
+                    let until = rateLimitDeadline(response: http)
+                    applyCooldown(until)
+                    throw GitHubError.rateLimited(until: until)
+                }
+                throw GitHubError.graphql(error.message)
+            }
+            return decoded
+
         case 401:
             throw GitHubError.invalidToken
-        case 403:
-            // Rate limits and missing fine-grained PAT scopes both answer 403.
+
+        case 403, 429:
+            // Rate limits vs. permission problems share these codes.
+            if hasRateLimitSignal(response: http, data: data) {
+                let until = rateLimitDeadline(response: http)
+                applyCooldown(until)
+                throw GitHubError.rateLimited(until: until)
+            }
             if let message = try? JSONDecoder().decode(RESTError.self, from: data).message {
-                if message.localizedCaseInsensitiveContains("rate limit") {
-                    throw GitHubError.rateLimited
-                }
                 throw GitHubError.graphql(message)
             }
-            throw GitHubError.rateLimited
+            throw GitHubError.server(http.statusCode)
+
         default:
             throw GitHubError.server(http.statusCode)
         }
+    }
 
-        let decoded = try JSONDecoder().decode(GraphQLResponse.self, from: data)
-        if let message = decoded.errors?.first?.message {
-            throw GitHubError.graphql(message)
+    // MARK: - Rate-limit policy (adapted from RepoBar's GitHubRateLimitPolicy)
+
+    private func checkBudget() throws {
+        if let until = blockedUntil, until > Date() {
+            throw GitHubError.rateLimited(until: until)
         }
-        return decoded
+        blockedUntil = nil
+    }
+
+    private func applyCooldown(_ until: Date) {
+        blockedUntil = max(blockedUntil ?? until, until)
+    }
+
+    private func isRateLimit(error: GraphQLError) -> Bool {
+        error.type == "RATE_LIMITED" || error.message.localizedCaseInsensitiveContains("rate limit")
+    }
+
+    private func hasRateLimitSignal(response: HTTPURLResponse, data: Data) -> Bool {
+        if response.statusCode == 429 { return true }
+        if response.value(forHTTPHeaderField: "X-RateLimit-Remaining").flatMap(Int.init) == 0 { return true }
+        if retryAfterDate(response: response) != nil { return true }
+        if let message = try? JSONDecoder().decode(RESTError.self, from: data).message,
+           message.localizedCaseInsensitiveContains("rate limit") {
+            return true
+        }
+        return false
+    }
+
+    /// Deadline for the current rate-limit window.
+    private func rateLimitDeadline(response: HTTPURLResponse) -> Date {
+        [retryAfterDate(response: response), primaryResetDate(response: response)]
+            .compactMap(\.self)
+            .max() ?? Date().addingTimeInterval(60)
+    }
+
+    private func primaryResetDate(response: HTTPURLResponse) -> Date? {
+        guard response.value(forHTTPHeaderField: "X-RateLimit-Remaining").flatMap(Int.init) == 0,
+              let raw = response.value(forHTTPHeaderField: "X-RateLimit-Reset"),
+              let epoch = TimeInterval(raw), epoch.isFinite else { return nil }
+        return Date(timeIntervalSince1970: epoch)
+    }
+
+    private func retryAfterDate(response: HTTPURLResponse) -> Date? {
+        guard let raw = response.value(forHTTPHeaderField: "Retry-After")?
+            .trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        if let seconds = TimeInterval(raw), seconds.isFinite, seconds >= 0 {
+            return Date().addingTimeInterval(seconds)
+        }
+        // Retry-After can also carry an HTTP date.
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
+        return formatter.date(from: raw)
     }
 
     // MARK: - Queries

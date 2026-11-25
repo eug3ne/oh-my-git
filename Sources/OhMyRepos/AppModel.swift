@@ -14,9 +14,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var repos: [Repo] = []
     @Published private(set) var lastSync: Date?
     @Published private(set) var syncState: SyncState = .idle
+    @Published private(set) var quota: RateLimitSnapshot?
+    @Published private(set) var cooldownUntil: Date?
 
     private(set) var lastError: (any Error)?
     private let store = RepoStore()
+    private var client: GitHubClient?
+    private var hasAttemptedQuotaBootstrap = false
 
     init() {
         hasToken = KeychainStore.loadToken() != nil
@@ -24,6 +28,10 @@ final class AppModel: ObservableObject {
             login = cache.login
             lastSync = Date(timeIntervalSince1970: cache.syncedAt)
             repos = cache.repos
+            quota = cache.quota
+            cooldownUntil = cache.cooldownUntil.flatMap {
+                $0 > 0 ? Date(timeIntervalSince1970: $0) : nil
+            }
         }
     }
 
@@ -42,6 +50,27 @@ final class AppModel: ObservableObject {
         Array(repos.sorted { $0.stars > $1.stars }.prefix(5))
     }
 
+    /// Active rate-limit pause, if any.
+    var pausedUntil: Date? {
+        guard let until = cooldownUntil, until > Date() else { return nil }
+        return until
+    }
+
+    /// Compact API budget line for the connected view.
+    var apiStatusText: String? {
+        guard let quota, let remaining = quota.remaining else { return nil }
+        var text = "GraphQL "
+        if let limit = quota.limit {
+            text += "\(remaining)/\(limit) points"
+        } else {
+            text += "\(remaining) points left"
+        }
+        if let reset = quota.reset, reset > Date() {
+            text += " · resets \(reset.formatted(date: .omitted, time: .shortened))"
+        }
+        return text
+    }
+
     // MARK: - Actions
 
     func connect(token: String) async {
@@ -52,6 +81,10 @@ final class AppModel: ObservableObject {
             return
         }
         hasToken = true
+        client = GitHubClient(token: token)
+        quota = nil
+        cooldownUntil = nil
+        hasAttemptedQuotaBootstrap = false
         await sync()
 
         // A rejected token goes straight back to the connect screen with a hint.
@@ -64,19 +97,27 @@ final class AppModel: ObservableObject {
     func disconnect() {
         try? KeychainStore.deleteToken()
         store.clear()
+        client = nil
         hasToken = false
         login = nil
         repos = []
         lastSync = nil
+        quota = nil
+        cooldownUntil = nil
         lastError = nil
         syncState = .idle
     }
 
+    /// RepoBar-style auto refresh: only when stale, never while paused, and
+    /// at most one bootstrap sync to establish the quota snapshot.
     func refreshIfStale() async {
         guard hasToken else { return }
         guard !isSyncing else { return }
+        if let until = cooldownUntil, until > Date() { return }
         let stale = lastSync.map { Date().timeIntervalSince($0) > 15 * 60 } ?? true
-        if stale {
+        let quotaMissing = quota == nil && !hasAttemptedQuotaBootstrap
+        if stale || quotaMissing {
+            hasAttemptedQuotaBootstrap = true
             await sync()
         }
     }
@@ -86,25 +127,57 @@ final class AppModel: ObservableObject {
             hasToken = false
             return
         }
+        let activeClient: GitHubClient
+        if let client {
+            activeClient = client
+        } else {
+            activeClient = GitHubClient(token: token, seed: quota, seedCooldownUntil: cooldownUntil)
+            client = activeClient
+        }
+
         syncState = .syncing
         do {
-            let result = try await GitHubClient(token: token).fetchRepos()
+            let result = try await activeClient.fetchRepos()
             let now = Date()
             repos = result.repos
             login = result.login
             lastSync = now
             lastError = nil
             syncState = .idle
-            store.save(CacheFile(login: result.login, syncedAt: now.timeIntervalSince1970, repos: result.repos))
+            quota = activeClient.quota
+            cooldownUntil = activeClient.blockedUntil
+            persist()
         } catch {
+            // Stale-safe: the cached list stays; only state and errors update.
             lastError = error
+            quota = activeClient.quota
+            if let githubError = error as? GitHubError, case let .rateLimited(until) = githubError {
+                cooldownUntil = until
+            } else {
+                cooldownUntil = activeClient.blockedUntil
+            }
             syncState = .failed(briefMessage(for: error))
+            persist()
         }
     }
+
+    // MARK: - Helpers
 
     private var isSyncing: Bool {
         if case .syncing = syncState { return true }
         return false
+    }
+
+    /// Keeps the last good repo list; quota and cooldown state survive restarts.
+    private func persist() {
+        guard let login, let lastSync else { return }
+        store.save(CacheFile(
+            login: login,
+            syncedAt: lastSync.timeIntervalSince1970,
+            repos: repos,
+            quota: quota,
+            cooldownUntil: cooldownUntil.map { $0.timeIntervalSince1970 }
+        ))
     }
 
     private func briefMessage(for error: any Error) -> String {

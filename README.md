@@ -60,6 +60,21 @@ To build a debug version instead: `Scripts/install.sh debug`
 
 Search, pins, and quick actions arrive with Milestones 3–4.
 
+## How fetching works (adapted from RepoBar)
+
+- **Cache-first** — the popover renders from the local cache instantly;
+  GitHub is only asked when data is stale (>15 min)
+- **Two light GraphQL queries** — starred and owned paginate separately;
+  transient gateway failures (502/503/504) retry with backoff
+- **Quota tracking** — every response's `X-RateLimit-*` headers update a
+  persisted snapshot; the connected view shows remaining GraphQL points and
+  the reset time
+- **Rate-limit cooldowns** — on 403/429 or a `RATE_LIMITED` error the client
+  computes a deadline from `Retry-After` / `X-RateLimit-Reset` and refuses to
+  auto-refresh until it passes; the pause survives restarts
+- **Stale-safe** — a failed sync never wipes good cached data; the view keeps
+  showing the last good list with its age
+
 ### Known quirk
 
 The app is ad-hoc code-signed, so after rebuilding it, macOS may ask once

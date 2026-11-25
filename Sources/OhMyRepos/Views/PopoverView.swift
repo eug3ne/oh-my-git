@@ -164,6 +164,23 @@ private struct ConnectedView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            if let apiStatus = model.apiStatusText {
+                Text(apiStatus)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let pausedUntil = model.pausedUntil {
+                Label(
+                    "Paused until \(pausedUntil.formatted(date: .omitted, time: .shortened)) — rate limit",
+                    systemImage: "pause.circle.fill"
+                )
+                .font(.caption2)
+                .foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             Spacer(minLength: 0)
 
             HStack(spacing: 12) {
