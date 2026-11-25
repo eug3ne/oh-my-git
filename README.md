@@ -1,5 +1,5 @@
 <div align="center">
-<img src="assets/logo.jpg" alt="oh-my-repos logo" width="256">
+<img src="assets/hero.jpg" alt="oh-my-git hero banner" width="720">
 </div>
 
 # oh-my-git
