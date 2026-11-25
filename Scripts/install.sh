@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the oh-my-repos binary and wraps it in a launchable .app bundle.
-# Usage: Scripts/make-app.sh [debug|release]   (default: release)
+# Usage: Scripts/install.sh [debug|release]   (default: release)
 set -euo pipefail
 
 APP_NAME="oh-my-repos"

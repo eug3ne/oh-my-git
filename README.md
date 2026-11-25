@@ -29,7 +29,7 @@ actions instead of repo monitoring.
 1. Build the release binary and wrap it into an app bundle:
 
    ```sh
-   Scripts/make-app.sh
+   Scripts/install.sh
    ```
 
    The bundle lands in `build/App/oh-my-repos.app`, ad-hoc code-signed so
@@ -43,13 +43,15 @@ actions instead of repo monitoring.
 
 3. Look for the **⭐ circle icon** in your menu bar (top right).
 
-To build a debug version instead: `Scripts/make-app.sh debug`
+To build a debug version instead: `Scripts/install.sh debug`
 
 ## Usage (current state — Milestone 1 skeleton)
 
 - **Open the popover** — click the ⭐ icon in the menu bar
 - **Close it** — click anywhere outside the popover
-- **Quit the app** — use the Quit button inside the popover
+- **Connect to GitHub** — opens the fine-grained token creation page; the app itself asks for the token in Milestone 2
+- **GitHub / Project repo** — open in your browser
+- **Quit the app** — bottom row of the popover
 
 Search, pins, and quick actions arrive with Milestones 2–4.
 
@@ -81,14 +83,14 @@ Sources/OhMyRepos/
 ├── App.swift               # entry point, activation policy
 ├── MenuBarController.swift # status item + popover
 └── Views/PopoverView.swift # SwiftUI popover content
-Scripts/make-app.sh         # build + bundle + codesign
+Scripts/install.sh         # build + bundle + codesign
 build/App/oh-my-repos.app   # output bundle (gitignored)
 ```
 
 Rebuild and relaunch after code changes:
 
 ```sh
-Scripts/make-app.sh && open build/App/oh-my-repos.app
+Scripts/install.sh && open build/App/oh-my-repos.app
 ```
 
 (If the old instance is still running, quit it first via the popover's

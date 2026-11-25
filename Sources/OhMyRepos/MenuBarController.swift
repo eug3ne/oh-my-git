@@ -7,6 +7,9 @@ final class MenuBarController: NSObject {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
 
+    /// Preferred popover size; the height is clamped to the screen before showing.
+    private let popoverSize = NSSize(width: 380, height: 420)
+
     override init() {
         super.init()
 
@@ -19,17 +22,36 @@ final class MenuBarController: NSObject {
             button.target = self
         }
 
+        let host = NSHostingController(rootView: PopoverView())
+        // Authoritative sizing comes from `preferredContentSize`. Without
+        // this, SwiftUI re-negotiates the popover window's size during and
+        // after presentation, which breaks the popover chrome (arrow,
+        // border, rounded corners).
+        host.sizingOptions = [.preferredContentSize]
+        host.preferredContentSize = popoverSize
+
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: PopoverView())
+        popover.contentSize = popoverSize
+        popover.contentViewController = host
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         if popover.isShown {
             popover.performClose(nil)
-        } else {
-            popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-            // Bring the app forward so the popover can take keyboard focus.
-            NSApp.activate(ignoringOtherApps: true)
+            return
         }
+
+        // Never overflow the screen: clamp the height to the visible frame
+        // of the screen the status item lives on.
+        var size = popoverSize
+        if let screen = sender.window?.screen ?? NSScreen.main {
+            size.height = min(size.height, screen.visibleFrame.height - 16)
+        }
+        popover.contentViewController?.preferredContentSize = size
+        popover.contentSize = size
+
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        // Bring the app forward so the popover can take keyboard focus.
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
