@@ -29,24 +29,27 @@ enum GitHubError: LocalizedError, Equatable {
     }
 }
 
-/// Fetches the viewer's starred + owned repositories from the GitHub GraphQL API.
+/// Fetches the viewer's starred + owned repositories from the GitHub REST
+/// API with ETag-based conditional requests (RepoBar's proven mechanism):
 ///
-/// Fetch policy adapted from RepoBar (MIT):
-/// - every response's `X-RateLimit-*` headers update a quota snapshot;
+/// - every page is stored with its `ETag`; on later syncs the page is sent
+///   back with `If-None-Match`, and GitHub answers `304 Not Modified` —
+///   free, no rate-limit cost, no data transfer;
+/// - quota snapshots come from each response's `X-RateLimit-*` headers;
 /// - rate-limit responses impose a cooldown derived from
-///   `max(Retry-After, X-RateLimit-Reset)`; requests fail fast while paused;
-/// - 502/503/504 are transient and retried with backoff, never cooled down;
-/// - HTTP-200-with-GraphQL-errors is never treated as success;
+///   `max(Retry-After, X-RateLimit-Reset)`;
+/// - 502/503/504 are transient and retried with backoff;
 /// - failures leave the caller's cached data untouched (stale-safe).
 ///
-/// Both lists run in parallel and report progress per page so the UI can
-/// stream partial results while pagination continues.
+/// Both lists run in parallel and stream partial results per page.
 @MainActor
 final class GitHubClient {
     struct SyncResult {
         let login: String
         let repos: [Repo]
         let requestCount: Int
+        /// Pages served as free `304 Not Modified` responses.
+        let unchangedCount: Int
     }
 
     struct SyncProgress {
@@ -57,18 +60,25 @@ final class GitHubClient {
     }
 
     private let token: String
-    private let endpoint = URL(string: "https://api.github.com/graphql")!
+    private let etagStore: EtagStore
 
-    /// Last observed GraphQL quota, from response headers.
+    /// Last observed REST quota ("core" resource), from response headers.
     private(set) var quota: RateLimitSnapshot?
     /// While in the future, every request fails fast with `.rateLimited`.
     private(set) var blockedUntil: Date?
     private(set) var requestCount = 0
+    private(set) var unchangedCount = 0
     /// Optional progress sink, called after every fetched page.
     var onProgress: ((SyncProgress) -> Void)?
 
-    init(token: String, seed quota: RateLimitSnapshot? = nil, seedCooldownUntil: Date? = nil) {
+    init(
+        token: String,
+        etagStore: EtagStore,
+        seed quota: RateLimitSnapshot? = nil,
+        seedCooldownUntil: Date? = nil
+    ) {
         self.token = token
+        self.etagStore = etagStore
         self.quota = quota
         // Seeded from the persisted cache: stay paused across app restarts
         // until GitHub's window actually resets.
@@ -80,87 +90,105 @@ final class GitHubClient {
         }
     }
 
-    // MARK: - Response shapes
+    // MARK: - Wire models
 
-    private struct GraphQLResponse: Codable {
-        struct Data: Codable {
-            struct Viewer: Codable {
-                let login: String
-                // Each query fills in only its own connection; the other stays nil.
-                let starredRepositories: RepoConnection?
-                let repositories: RepoConnection?
-            }
-            let viewer: Viewer?
-        }
-        let data: Data?
-        let errors: [GraphQLError]?
-    }
-
-    private struct GraphQLError: Codable {
-        let message: String
-        let type: String?
+    private struct UserNode: Codable {
+        let login: String
     }
 
     private struct RESTError: Codable {
         let message: String?
     }
 
-    private struct RepoConnection: Codable {
-        struct PageInfo: Codable {
-            let hasNextPage: Bool
-            let endCursor: String?
-        }
-        struct RepoNode: Codable {
-            struct Language: Codable { let name: String }
-            struct BranchRef: Codable { let name: String }
-            struct TopicEdge: Codable {
-                struct TopicNode: Codable { let name: String }
-                let topic: TopicNode
-            }
-            struct TopicConnection: Codable { let nodes: [TopicEdge] }
+    private struct RepoNode: Codable {
+        let id: Int
+        let fullName: String
+        let description: String?
+        let stargazersCount: Int
+        let language: String?
+        let topics: [String]?
+        let htmlUrl: String
+        let sshUrl: String
+        let isPrivate: Bool
+        let defaultBranch: String?
+        let pushedAt: String?
 
-            let id: String
-            let nameWithOwner: String
-            let description: String?
-            let stargazerCount: Int
-            let isPrivate: Bool
-            let url: String
-            let sshUrl: String
-            let pushedAt: String?
-            let primaryLanguage: Language?
-            let defaultBranchRef: BranchRef?
-            let repositoryTopics: TopicConnection
+        enum CodingKeys: String, CodingKey {
+            case id
+            case fullName = "full_name"
+            case description
+            case stargazersCount = "stargazers_count"
+            case language
+            case topics
+            case htmlUrl = "html_url"
+            case sshUrl = "ssh_url"
+            case isPrivate = "private"
+            case defaultBranch = "default_branch"
+            case pushedAt = "pushed_at"
         }
-        let pageInfo: PageInfo
-        let nodes: [RepoNode]
+    }
+
+    /// The three endpoints we sync. Listing endpoints use stable default
+    /// ordering (alphabetical) so unchanged pages keep their ETags.
+    private enum Stage {
+        case user
+        case starred
+        case owned
+
+        var path: String {
+            switch self {
+            case .user: return "/user"
+            case .starred: return "/user/starred"
+            case .owned: return "/user/repos"
+            }
+        }
+
+        var cacheKey: String {
+            switch self {
+            case .user: return "user"
+            case .starred: return "starred"
+            case .owned: return "repos"
+            }
+        }
+
+        func url(page: Int) -> URL {
+            var components = URLComponents(string: "https://api.github.com\(path)")!
+            var items: [URLQueryItem] = []
+            if page > 0 {
+                items.append(URLQueryItem(name: "per_page", value: "100"))
+                items.append(URLQueryItem(name: "page", value: String(page)))
+            }
+            if self == .owned {
+                items.append(URLQueryItem(name: "affiliation", value: "owner,collaborator"))
+            }
+            if !items.isEmpty {
+                components.queryItems = items
+            }
+            return components.url!
+        }
     }
 
     // MARK: - Fetch
 
     func fetchRepos() async throws -> SyncResult {
-        // Both lists in parallel — halves the wall time of a full sync.
-        async let starred = fetchList(
-            query: Self.starredQuery,
-            connection: { $0.starredRepositories },
-            source: .starred,
-            stage: "starred"
-        )
-        async let owned = fetchList(
-            query: Self.ownedQuery,
-            connection: { $0.repositories },
-            source: .owned,
-            stage: "owned"
-        )
+        defer { etagStore.flush() }
+        requestCount = 0
+        unchangedCount = 0
 
-        let starredResult = try await starred
-        let ownedResult = try await owned
+        let login = try await fetchLogin()
+
+        // Both lists in parallel — halves the wall time of a full sync.
+        async let starred = fetchList(.starred, source: .starred)
+        async let owned = fetchList(.owned, source: .owned)
+        let starredRepos = try await starred
+        let ownedRepos = try await owned
 
         // Dedupe: a repo can be both starred and owned.
         var byID: [String: Repo] = [:]
-        for repo in starredResult.repos {
+        for repo in starredRepos {
             byID[repo.id] = repo
         }
-        for repo in ownedResult.repos {
+        for repo in ownedRepos {
             if var existing = byID[repo.id] {
                 existing.source = .both
                 byID[repo.id] = existing
@@ -169,66 +197,52 @@ final class GitHubClient {
             }
         }
 
-        let login = starredResult.login.isEmpty ? ownedResult.login : starredResult.login
         return SyncResult(
             login: login,
             repos: Array(byID.values),
-            requestCount: requestCount
+            requestCount: requestCount,
+            unchangedCount: unchangedCount
         )
     }
 
-    /// Pages through one connection end to end, reporting progress per page.
-    private func fetchList(
-        query: String,
-        connection: (GraphQLResponse.Data.Viewer) -> RepoConnection?,
-        source: Repo.Source,
-        stage: String
-    ) async throws -> (login: String, repos: [Repo]) {
-        var login = ""
-        var repos: [Repo] = []
-        var cursor: String?
-        var pages = 0
-
-        // 100 pages × 100 nodes = 10k repos per list, far beyond any real account.
-        for _ in 0..<100 {
-            var variables: [String: String] = [:]
-            if let cursor {
-                variables["cursor"] = cursor
-            }
-
-            let response = try await run(query: query, variables: variables)
-            guard let viewer = response.data?.viewer else {
-                throw GitHubError.badResponse("missing viewer data")
-            }
-            login = viewer.login
-            guard let list = connection(viewer) else {
-                throw GitHubError.badResponse("missing connection data")
-            }
-            pages += 1
-            repos += list.nodes.map { repo(from: $0, source: source) }
-            onProgress?(SyncProgress(stage: stage, pages: pages, repos: repos.count, partial: repos))
-
-            if list.pageInfo.hasNextPage, let next = list.pageInfo.endCursor {
-                cursor = next
-            } else {
-                break
-            }
-        }
-        return (login, repos)
+    private func fetchLogin() async throws -> String {
+        let key = Stage.user.cacheKey
+        let (data, _, _) = try await fetchJSON(url: Stage.user.url(page: 0), cacheKey: key)
+        return try JSONDecoder().decode(UserNode.self, from: data).login
     }
 
-    private func repo(from node: RepoConnection.RepoNode, source: Repo.Source) -> Repo {
+    /// Pages through one listing endpoint end to end, reporting progress.
+    private func fetchList(_ stage: Stage, source: Repo.Source) async throws -> [Repo] {
+        var repos: [Repo] = []
+        // 100 pages × 100 nodes = 10k repos per list, far beyond any real account.
+        for pageNumber in 1...100 {
+            let cacheKey = "\(stage.cacheKey):\(pageNumber)"
+            let (data, http, _) = try await fetchJSON(url: stage.url(page: pageNumber), cacheKey: cacheKey)
+
+            let nodes = try JSONDecoder().decode([RepoNode].self, from: data)
+            repos += nodes.map { repo(from: $0, source: source) }
+            onProgress?(SyncProgress(stage: stage.cacheKey, pages: pageNumber, repos: repos.count, partial: repos))
+
+            // Stop on a short page or when GitHub says there is no next page.
+            if nodes.count < 100 { break }
+            let link = http.value(forHTTPHeaderField: "Link") ?? ""
+            if !link.contains("rel=\"next\"") { break }
+        }
+        return repos
+    }
+
+    private func repo(from node: RepoNode, source: Repo.Source) -> Repo {
         Repo(
-            id: node.id,
-            nameWithOwner: node.nameWithOwner,
+            id: String(node.id),
+            nameWithOwner: node.fullName,
             description: node.description,
-            stars: node.stargazerCount,
-            language: node.primaryLanguage?.name,
-            topics: node.repositoryTopics.nodes.map(\.topic.name),
-            url: node.url,
+            stars: node.stargazersCount,
+            language: node.language,
+            topics: node.topics ?? [],
+            url: node.htmlUrl,
             sshUrl: node.sshUrl,
             isPrivate: node.isPrivate,
-            defaultBranch: node.defaultBranchRef?.name,
+            defaultBranch: node.defaultBranch,
             pushedAt: node.pushedAt,
             source: source
         )
@@ -236,15 +250,36 @@ final class GitHubClient {
 
     // MARK: - Transport
 
+    /// GET with `If-None-Match` when a cached body exists. On 304 the cached
+    /// body is served (counted as an unchanged, quota-free response).
+    private func fetchJSON(url: URL, cacheKey: String) async throws -> (Data, HTTPURLResponse, Bool) {
+        let etag = etagStore.etag(for: cacheKey)
+        let (data, http) = try await run(url: url, etag: etag)
+
+        if http.statusCode == 304 {
+            guard let cached = etagStore.body(for: cacheKey) else {
+                throw GitHubError.badResponse("304 without a cached body for \(cacheKey)")
+            }
+            unchangedCount += 1
+            return (Data(cached.utf8), http, true)
+        }
+
+        if let etagValue = http.value(forHTTPHeaderField: "ETag"),
+           let body = String(data: data, encoding: .utf8) {
+            etagStore.save(key: cacheKey, etag: etagValue, body: body)
+        }
+        return (data, http, false)
+    }
+
     /// Runs a request, retrying transient gateway failures (502/503/504).
-    private func run(query: String, variables: [String: String]) async throws -> GraphQLResponse {
+    private func run(url: URL, etag: String?) async throws -> (Data, HTTPURLResponse) {
         var lastFailure: GitHubError?
         for attempt in 0..<3 {
             do {
-                return try await request(query: query, variables: variables)
+                return try await request(url: url, etag: etag)
             } catch let error as GitHubError {
                 guard case .server(let code) = error, code == 502 || code == 503 || code == 504 else {
-                    throw error // Rate limits, auth and GraphQL errors fail fast.
+                    throw error // Rate limits, auth and other errors fail fast.
                 }
                 lastFailure = error
             }
@@ -255,19 +290,22 @@ final class GitHubClient {
         throw lastFailure ?? GitHubError.badResponse("request failed")
     }
 
-    private func request(query: String, variables: [String: String]) async throws -> GraphQLResponse {
+    private func request(url: URL, etag: String?) async throws -> (Data, HTTPURLResponse) {
         // Budget gate: refuse to spend network while a rate-limit cooldown runs.
         try checkBudget()
         requestCount += 1
 
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
+        var request = URLRequest(url: url)
+        // Conditional requests must bypass URLSession's local HTTP cache so
+        // 304s reach us instead of being masked as cached 200s.
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("oh-my-repos", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
-        let body: [String: Any] = ["query": query, "variables": variables]
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        if let etag {
+            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
 
         let (data, urlResponse) = try await URLSession.shared.data(for: request)
         guard let http = urlResponse as? HTTPURLResponse else {
@@ -280,22 +318,10 @@ final class GitHubClient {
         }
 
         switch http.statusCode {
-        case 200:
-            let decoded = try JSONDecoder().decode(GraphQLResponse.self, from: data)
-            if let error = decoded.errors?.first {
-                // HTTP-200 error envelopes are never a success.
-                if isRateLimit(error: error) {
-                    let until = rateLimitDeadline(response: http)
-                    applyCooldown(until)
-                    throw GitHubError.rateLimited(until: until)
-                }
-                throw GitHubError.graphql(error.message)
-            }
-            return decoded
-
+        case 200, 304:
+            return (data, http)
         case 401:
             throw GitHubError.invalidToken
-
         case 403, 429:
             // Rate limits vs. permission problems share these codes.
             if hasRateLimitSignal(response: http, data: data) {
@@ -307,7 +333,6 @@ final class GitHubClient {
                 throw GitHubError.graphql(message)
             }
             throw GitHubError.server(http.statusCode)
-
         default:
             throw GitHubError.server(http.statusCode)
         }
@@ -324,10 +349,6 @@ final class GitHubClient {
 
     private func applyCooldown(_ until: Date) {
         blockedUntil = max(blockedUntil ?? until, until)
-    }
-
-    private func isRateLimit(error: GraphQLError) -> Bool {
-        error.type == "RATE_LIMITED" || error.message.localizedCaseInsensitiveContains("rate limit")
     }
 
     private func hasRateLimitSignal(response: HTTPURLResponse, data: Data) -> Bool {
@@ -368,47 +389,4 @@ final class GitHubClient {
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss z"
         return formatter.date(from: raw)
     }
-
-    // MARK: - Queries
-
-    /// Shared node selection; both queries keep their fields in sync through it.
-    private static let fragment = """
-    fragment RepoFields on Repository {
-      id
-      nameWithOwner
-      description
-      stargazerCount
-      isPrivate
-      url
-      sshUrl
-      pushedAt
-      primaryLanguage { name }
-      defaultBranchRef { name }
-      repositoryTopics(first: 20) { nodes { topic { name } } }
-    }
-    """
-
-    private static let starredQuery = """
-    query Starred($cursor: String) {
-      viewer {
-        login
-        starredRepositories(first: 100, after: $cursor) {
-          pageInfo { hasNextPage endCursor }
-          nodes { ...RepoFields }
-        }
-      }
-    }
-    """ + "\n" + fragment
-
-    private static let ownedQuery = """
-    query Owned($cursor: String) {
-      viewer {
-        login
-        repositories(first: 100, after: $cursor, affiliations: [OWNER, COLLABORATOR]) {
-          pageInfo { hasNextPage endCursor }
-          nodes { ...RepoFields }
-        }
-      }
-    }
-    """ + "\n" + fragment
 }

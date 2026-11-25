@@ -2,12 +2,16 @@ import AppKit
 import OhMyReposKit
 import SwiftUI
 
-/// The full repo list: fuzzy search, scope filter, pinned section,
-/// keyboard-first navigation (↑↓ select, ⏎ open, ⌥⏎ clone, ⌘C copy URL,
-/// ⇧⌘C copy SSH, ⌘P pin, Esc reset).
+/// The repo list: fuzzy search, scope filter, **paginated 5 rows at a
+/// time**, keyboard-first navigation (↑↓ select and flip pages, ⏎ open,
+/// ⌥⏎ clone, ⌘C copy URL, ⇧⌘C copy SSH, ⌘P pin, Esc reset).
 struct RepoListView: View {
     @ObservedObject var model: AppModel
     @FocusState private var searchFocused: Bool
+    @State private var page = 1
+
+    /// Rows per page (user-requested).
+    private let pageSize = 5
 
     var body: some View {
         let sections = SearchEngine.sections(
@@ -16,10 +20,22 @@ struct RepoListView: View {
             repos: model.repos,
             pinned: model.pinnedIDs
         )
+        let flat = sections.pinned + sections.rest
+        let pageCount = max(1, (flat.count + pageSize - 1) / pageSize)
+        let safePage = min(page, pageCount)
+        let start = (safePage - 1) * pageSize
+        let rows = Array(flat[start..<min(start + pageSize, flat.count)])
+
         VStack(spacing: 8) {
             searchField
             filterRow(matchCount: sections.total)
-            listContent(sections)
+            listContent(rows: rows, safePage: safePage, pageCount: pageCount, total: flat.count)
+        }
+        .onChange(of: model.searchText) { _, _ in
+            page = 1
+        }
+        .onChange(of: model.filter) { _, _ in
+            page = 1
         }
     }
 
@@ -52,6 +68,7 @@ struct RepoListView: View {
             .onAppear { searchFocused = true }
             .onChange(of: model.focusSearchTick) { _, _ in
                 searchFocused = true
+                page = 1
             }
             .onKeyPress(.downArrow) {
                 moveSelection(1)
@@ -109,11 +126,11 @@ struct RepoListView: View {
         }
     }
 
-    // MARK: - List
+    // MARK: - Paginated list
 
     @ViewBuilder
-    private func listContent(_ sections: SearchEngine.Sections) -> some View {
-        if sections.total == 0 {
+    private func listContent(rows: [Repo], safePage: Int, pageCount: Int, total: Int) -> some View {
+        if total == 0 {
             VStack(spacing: 4) {
                 if model.repos.isEmpty {
                     if isSyncing {
@@ -132,26 +149,52 @@ struct RepoListView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if !sections.pinned.isEmpty {
-                        sectionHeader("PINNED · \(sections.pinned.count)")
-                        ForEach(sections.pinned) { repo in
-                            row(repo, pinned: true)
-                        }
-                    }
-                    if !sections.rest.isEmpty {
-                        sectionHeader(model.searchText.isEmpty
-                                      ? "ALL · \(sections.rest.count)"
-                                      : "RESULTS · \(sections.rest.count)")
-                        ForEach(sections.rest) { repo in
-                            row(repo, pinned: model.pinnedIDs.contains(repo.id))
-                        }
-                    }
+            VStack(spacing: 2) {
+                ForEach(rows) { repo in
+                    row(repo, pinned: model.pinnedIDs.contains(repo.id))
                 }
-                .padding(.horizontal, 2)
+                pageBar(
+                    safePage: safePage,
+                    pageCount: pageCount,
+                    total: total,
+                    start: (safePage - 1) * pageSize + 1,
+                    end: (safePage - 1) * pageSize + rows.count
+                )
             }
         }
+    }
+
+    private func pageBar(safePage: Int, pageCount: Int, total: Int, start: Int, end: Int) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                goToPage(safePage - 1)
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .buttonStyle(.borderless)
+            .disabled(safePage <= 1)
+            .help("Previous page")
+
+            Spacer()
+
+            Text("Page \(safePage) / \(pageCount) · \(start)–\(end) of \(total)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            Spacer()
+
+            Button {
+                goToPage(safePage + 1)
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .buttonStyle(.borderless)
+            .disabled(safePage >= pageCount)
+            .help("Next page")
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 4)
     }
 
     private func row(_ repo: Repo, pinned: Bool) -> some View {
@@ -172,26 +215,46 @@ struct RepoListView: View {
         )
     }
 
-    private func sectionHeader(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
-    }
-
     // MARK: - Keyboard actions
 
+    /// Moves the selection within the current page; crossing a page edge
+    /// flips to the neighbor page.
     private func moveSelection(_ step: Int) {
-        let repos = flatRepos
-        guard !repos.isEmpty else { return }
+        let flat = flatRepos
+        guard !flat.isEmpty else { return }
+        let pageCount = max(1, (flat.count + pageSize - 1) / pageSize)
+        let safePage = min(page, pageCount)
+        let start = (safePage - 1) * pageSize
+        let end = min(start + pageSize, flat.count)
+        let pageRows = Array(flat[start..<end])
+
         if let current = model.selectedRepoID,
-           let index = repos.firstIndex(where: { $0.id == current }) {
-            let next = repos.indices.contains(index + step) ? index + step : index
-            model.selectedRepoID = repos[next].id
+           let index = pageRows.firstIndex(where: { $0.id == current }) {
+            let next = index + step
+            if pageRows.indices.contains(next) {
+                model.selectedRepoID = pageRows[next].id
+            } else if next >= pageRows.count, safePage < pageCount {
+                page = safePage + 1
+                model.selectedRepoID = flat[end].id
+            } else if next < 0, safePage > 1 {
+                page = safePage - 1
+                model.selectedRepoID = flat[start - 1].id
+            } else {
+                model.selectedRepoID = step > 0 ? pageRows.last?.id : pageRows.first?.id
+            }
         } else {
-            model.selectedRepoID = step > 0 ? repos.first?.id : repos.last?.id
+            model.selectedRepoID = step > 0 ? pageRows.first?.id : pageRows.last?.id
+        }
+    }
+
+    private func goToPage(_ target: Int) {
+        let flat = flatRepos
+        let pageCount = max(1, (flat.count + pageSize - 1) / pageSize)
+        let clamped = max(1, min(target, pageCount))
+        page = clamped
+        let start = (clamped - 1) * pageSize
+        if start < flat.count {
+            model.selectedRepoID = flat[start].id
         }
     }
 

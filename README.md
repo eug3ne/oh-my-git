@@ -56,6 +56,9 @@ To build a debug version instead: `Scripts/install.sh debug`
 - **Search** — fuzzy across name, owner, description, language, and topics;
   multi-word queries are AND-matched
 - **Filters** — All / Starred / Owned / Pinned chips
+- **Paginated list** — 5 repos per page with ‹ › controls; `↑↓` move the
+  selection and flip pages at the edges; search/filter changes jump back
+  to page 1
 - **Keyboard-first** — `↑↓` select · `⏎` open on github.com · `⌥⏎` clone ·
   `⌘C` copy HTTPS URL · `⇧⌘C` copy SSH URL · `⌘P` pin/unpin the selection ·
   `Esc` clear search (or close when already empty)
@@ -87,15 +90,21 @@ for Keychain access to the stored token — click **Always Allow**.
 ## How fetching works (adapted from RepoBar)
 
 - **Cache-first** — the popover renders from the local cache instantly;
-  GitHub is only asked when data is stale (>15 min)
-- **Two light GraphQL queries in parallel** — starred and owned paginate
-  separately; transient gateway failures (502/503/504) retry with backoff
+  GitHub is only asked when data is stale (interval configurable, 15 min
+  default) or when a background freshness tick finds it stale
+- **REST + ETag conditional requests** — each page is cached with its
+  `ETag`; later syncs revalidate with `If-None-Match`, and GitHub answers
+  `304 Not Modified` for unchanged pages — **free, no rate-limit cost, no
+  data transfer**. Only genuinely changed pages count against the budget
+- **Two listing endpoints in parallel** — starred and owned paginate
+  separately (100/page) and stream results as they arrive; transient
+  gateway failures (502/503/504) retry with backoff
 - **Quota tracking** — every response's `X-RateLimit-*` headers update a
-  persisted snapshot; the connected view shows remaining GraphQL points and
-  the reset time
-- **Rate-limit cooldowns** — on 403/429 or a `RATE_LIMITED` error the client
-  computes a deadline from `Retry-After` / `X-RateLimit-Reset` and refuses to
-  auto-refresh until it passes; the pause survives restarts
+  persisted snapshot; the connected view shows remaining requests and the
+  reset time
+- **Rate-limit cooldowns** — on 403/429 or a rate-limit message the client
+  computes a deadline from `Retry-After` / `X-RateLimit-Reset` and refuses
+  to auto-refresh until it passes; the pause survives restarts
 - **Stale-safe** — a failed sync never wipes good cached data; the view keeps
   showing the last good list with its age
 
@@ -162,4 +171,5 @@ Quit button, or `pkill -x oh-my-repos`.)
 - [x] M3: fuzzy search, full repo list, filters, pin/bookmark, keyboard navigation
 - [x] M4: quick actions — copy URL, git clone, download ZIP, open on github.com
 - [x] M5: global hotkey, settings window, launch at login
+- [x] M5.5 (user request): paginated list (5/page), REST + ETag 304 caching to cut API usage
 - [ ] M6: polish — keyboard shortcuts, empty/error states, app icon

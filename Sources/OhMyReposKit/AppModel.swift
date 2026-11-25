@@ -71,6 +71,7 @@ public final class AppModel: ObservableObject {
 
     public private(set) var lastError: (any Error)?
     private let store = RepoStore()
+    private let etagStore = EtagStore()
     private var client: GitHubClient?
     private var hasAttemptedQuotaBootstrap = false
     /// The last fully synced list — persisted to disk. Never a partial one.
@@ -127,11 +128,12 @@ public final class AppModel: ObservableObject {
     /// Compact API budget line for the connected view.
     public var apiStatusText: String? {
         guard let quota, let remaining = quota.remaining else { return nil }
-        var text = "GraphQL "
+        let resource = (quota.resource ?? "api").capitalized
+        var text = "\(resource) \(remaining)"
         if let limit = quota.limit {
-            text += "\(remaining)/\(limit) points"
+            text += "/\(limit) requests"
         } else {
-            text += "\(remaining) points left"
+            text += " requests left"
         }
         if let reset = quota.reset, reset > Date() {
             text += " · resets \(reset.formatted(date: .omitted, time: .shortened))"
@@ -263,7 +265,8 @@ public final class AppModel: ObservableObject {
             return
         }
         hasToken = true
-        client = GitHubClient(token: token)
+        etagStore.clear() // a new token can mean a different account
+        client = GitHubClient(token: token, etagStore: etagStore)
         quota = nil
         cooldownUntil = nil
         hasAttemptedQuotaBootstrap = false
@@ -279,6 +282,7 @@ public final class AppModel: ObservableObject {
     public func disconnect() {
         try? KeychainStore.deleteToken()
         store.clear()
+        etagStore.clear()
         client = nil
         hasToken = false
         login = nil
@@ -320,7 +324,7 @@ public final class AppModel: ObservableObject {
         if let client {
             activeClient = client
         } else {
-            activeClient = GitHubClient(token: token, seed: quota, seedCooldownUntil: cooldownUntil)
+            activeClient = GitHubClient(token: token, etagStore: etagStore, seed: quota, seedCooldownUntil: cooldownUntil)
             client = activeClient
         }
 
@@ -348,7 +352,7 @@ public final class AppModel: ObservableObject {
             syncProgress = nil
             quota = activeClient.quota
             cooldownUntil = activeClient.blockedUntil
-            lastSyncStats = "\(result.repos.count) repos · \(result.requestCount) requests · \(String(format: "%.1f", now.timeIntervalSince(startedAt)))s"
+            lastSyncStats = "\(result.repos.count) repos · \(result.requestCount) requests · \(result.unchangedCount) unchanged · \(String(format: "%.1f", now.timeIntervalSince(startedAt)))s"
             persist()
         } catch {
             // Stale-safe: the cached list stays; only state and errors update.
