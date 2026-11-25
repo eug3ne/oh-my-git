@@ -1,35 +1,45 @@
 import Foundation
 
-/// Central state for the app: connection, synced repos, cache.
+/// Central state for the app: connection, synced repos, cache, search, pins.
 @MainActor
-final class AppModel: ObservableObject {
-    enum SyncState {
+public final class AppModel: ObservableObject {
+    public enum SyncState {
         case idle
         case syncing
         case failed(String)
     }
 
-    @Published private(set) var hasToken: Bool
-    @Published private(set) var login: String?
-    @Published private(set) var repos: [Repo] = []
-    @Published private(set) var lastSync: Date?
-    @Published private(set) var syncState: SyncState = .idle
-    @Published private(set) var quota: RateLimitSnapshot?
-    @Published private(set) var cooldownUntil: Date?
+    @Published public private(set) var hasToken: Bool
+    @Published public private(set) var login: String?
+    @Published public private(set) var repos: [Repo] = []
+    @Published public private(set) var lastSync: Date?
+    @Published public private(set) var syncState: SyncState = .idle
+    @Published public private(set) var quota: RateLimitSnapshot?
+    @Published public private(set) var cooldownUntil: Date?
     /// Live progress while a sync runs, e.g. "starred · page 5 · 500 repos".
-    @Published private(set) var syncProgress: String?
+    @Published public private(set) var syncProgress: String?
     /// Stats line for the last completed sync.
-    @Published private(set) var lastSyncStats: String?
+    @Published public private(set) var lastSyncStats: String?
 
-    private(set) var lastError: (any Error)?
+    // Milestone 3: search, filter, selection, pins.
+    @Published public var searchText = ""
+    @Published public var filter: RepoFilter = .all
+    @Published public var selectedRepoID: String?
+    @Published public var pinnedIDs: Set<String> = []
+    /// Bumped whenever the popover opens so the view can focus the search field.
+    @Published public private(set) var focusSearchTick = 0
+
+    public private(set) var lastError: (any Error)?
     private let store = RepoStore()
     private var client: GitHubClient?
     private var hasAttemptedQuotaBootstrap = false
     /// The last fully synced list — persisted to disk. Never a partial one.
     private var lastGoodRepos: [Repo] = []
+    private static let pinnedDefaultsKey = "pinnedRepoIDs"
 
-    init() {
+    public init() {
         hasToken = KeychainStore.loadToken() != nil
+        pinnedIDs = Set(UserDefaults.standard.stringArray(forKey: Self.pinnedDefaultsKey) ?? [])
         if let cache = store.load() {
             login = cache.login
             lastSync = Date(timeIntervalSince1970: cache.syncedAt)
@@ -44,27 +54,14 @@ final class AppModel: ObservableObject {
 
     // MARK: - Derived
 
-    var starredCount: Int {
-        repos.filter { $0.source == .starred || $0.source == .both }.count
-    }
-
-    var ownedCount: Int {
-        repos.filter { $0.source == .owned || $0.source == .both }.count
-    }
-
-    /// Small proof-of-life preview until Milestone 3 brings the searchable list.
-    var topRepos: [Repo] {
-        Array(repos.sorted { $0.stars > $1.stars }.prefix(5))
-    }
-
     /// Active rate-limit pause, if any.
-    var pausedUntil: Date? {
+    public var pausedUntil: Date? {
         guard let until = cooldownUntil, until > Date() else { return nil }
         return until
     }
 
     /// Compact API budget line for the connected view.
-    var apiStatusText: String? {
+    public var apiStatusText: String? {
         guard let quota, let remaining = quota.remaining else { return nil }
         var text = "GraphQL "
         if let limit = quota.limit {
@@ -78,9 +75,27 @@ final class AppModel: ObservableObject {
         return text
     }
 
+    // MARK: - Search state
+
+    /// Called whenever the popover opens: fresh search box, fresh selection.
+    public func handlePopoverOpened() {
+        searchText = ""
+        selectedRepoID = nil
+        focusSearchTick += 1
+    }
+
+    public func togglePin(_ repoID: String) {
+        if pinnedIDs.contains(repoID) {
+            pinnedIDs.remove(repoID)
+        } else {
+            pinnedIDs.insert(repoID)
+        }
+        UserDefaults.standard.set(Array(pinnedIDs), forKey: Self.pinnedDefaultsKey)
+    }
+
     // MARK: - Actions
 
-    func connect(token: String) async {
+    public func connect(token: String) async {
         do {
             try KeychainStore.saveToken(token)
         } catch {
@@ -101,7 +116,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func disconnect() {
+    public func disconnect() {
         try? KeychainStore.deleteToken()
         store.clear()
         client = nil
@@ -120,7 +135,7 @@ final class AppModel: ObservableObject {
 
     /// RepoBar-style auto refresh: only when stale, never while paused, and
     /// at most one bootstrap sync to establish the quota snapshot.
-    func refreshIfStale() async {
+    public func refreshIfStale() async {
         guard hasToken else { return }
         guard !isSyncing else { return }
         if let until = cooldownUntil, until > Date() { return }
@@ -132,7 +147,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func sync() async {
+    public func sync() async {
         guard let token = KeychainStore.loadToken() else {
             hasToken = false
             return

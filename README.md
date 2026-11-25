@@ -45,27 +45,39 @@ actions instead of repo monitoring.
 
 To build a debug version instead: `Scripts/install.sh debug`
 
-## Usage (current state — Milestone 2)
+## Usage
 
-- **Open the popover** — click the ⭐ icon in the menu bar
+- **Open the popover** — click the ⭐ icon; the search box takes focus
 - **Connect** — first use: paste a read-only GitHub Personal Access Token
-  and hit **Connect** (or just press ⏎). The token goes straight into your
-  macOS Keychain and your repos sync immediately
-- **Connected view** — your account, starred/owned counts, and a preview of
-  your top repos (click a row to open it on github.com)
+  and hit **Connect**. The token goes straight into your macOS Keychain and
+  your repos sync immediately (with live progress; large lists stream in
+  page by page)
+- **Search** — fuzzy across name, owner, description, language, and topics;
+  multi-word queries are AND-matched
+- **Filters** — All / Starred / Owned / Pinned chips
+- **Keyboard-first** — `↑↓` select, `⏎` open on github.com, `⌘P` pin/unpin
+  the selection, `Esc` clear search (or close when already empty)
+- **Pin** — hover a row (or right-click) for the pin button; pinned repos
+  get their own section at the top and persist across restarts
 - **⌘R** — re-sync on demand; the popover also auto-syncs in the
   background when the cache is older than 15 minutes
 - **Disconnect** — removes the token from the Keychain and clears the cache
 - **Quit** — bottom row of the popover
 
-Search, pins, and quick actions arrive with Milestones 3–4.
+Cloning, URL copying, ZIP download, and the global hotkey arrive with
+Milestones 4–5.
+
+### Known quirk
+
+The app is ad-hoc code-signed, so after rebuilding it, macOS may ask once
+for Keychain access to the stored token — click **Always Allow**.
 
 ## How fetching works (adapted from RepoBar)
 
 - **Cache-first** — the popover renders from the local cache instantly;
   GitHub is only asked when data is stale (>15 min)
-- **Two light GraphQL queries** — starred and owned paginate separately;
-  transient gateway failures (502/503/504) retry with backoff
+- **Two light GraphQL queries in parallel** — starred and owned paginate
+  separately; transient gateway failures (502/503/504) retry with backoff
 - **Quota tracking** — every response's `X-RateLimit-*` headers update a
   persisted snapshot; the connected view shows remaining GraphQL points and
   the reset time
@@ -74,11 +86,6 @@ Search, pins, and quick actions arrive with Milestones 3–4.
   auto-refresh until it passes; the pause survives restarts
 - **Stale-safe** — a failed sync never wipes good cached data; the view keeps
   showing the last good list with its age
-
-### Known quirk
-
-The app is ad-hoc code-signed, so after rebuilding it, macOS may ask once
-for Keychain access to the stored token — click **Always Allow**.
 
 ## GitHub token setup
 
@@ -101,21 +108,30 @@ Run the binary directly without bundling (faster iteration):
 swift run
 ```
 
+Run the test suite (search engine, filters, ranking):
+
+```sh
+Scripts/run-tests.sh
+```
+
 Project layout:
 
 ```
-Sources/OhMyRepos/
-├── App.swift               # entry point, activation policy
-├── AppModel.swift          # central state: token, sync, cache
-├── MenuBarController.swift # status item + popover
-├── Models/Repo.swift       # repository model
-├── GitHub/
-│   ├── KeychainStore.swift  # PAT storage (macOS Keychain)
-│   ├── GitHubClient.swift   # GraphQL fetch + pagination + dedupe
-│   └── RepoStore.swift      # disk cache (Application Support)
-└── Views/PopoverView.swift  # connect + connected UI
-Scripts/install.sh           # build + bundle + codesign
-build/App/oh-my-repos.app    # output bundle (gitignored)
+Sources/OhMyRepos/            # app shell (executable)
+├── App.swift                 # entry point, activation policy, hidden Edit menu
+├── MenuBarController.swift   # status item + popover
+└── Views/
+    ├── PopoverView.swift     # connect ↔ connected UI
+    └── RepoListView.swift    # search, filters, pins, keyboard nav
+Sources/OhMyReposKit/         # logic library (testable)
+├── AppModel.swift            # central state: token, sync, cache, pins
+├── Models/Repo.swift         # repository model
+├── Search/SearchEngine.swift # fuzzy scoring, filters, sections
+└── GitHub/                   # Keychain, GraphQL client, disk cache, quota
+Tests/OhMyReposKitTests/      # swift-testing suite
+Scripts/install.sh            # build + bundle + codesign
+Scripts/run-tests.sh          # test runner (CLT-compatible)
+build/App/oh-my-repos.app     # output bundle (gitignored)
 ```
 
 Rebuild and relaunch after code changes:
@@ -131,7 +147,7 @@ Quit button, or `pkill -x oh-my-repos`.)
 
 - [x] M1: SwiftPM skeleton, menu bar icon, popover, .app bundling
 - [x] M2: GitHub PAT auth (Keychain), GraphQL fetch of starred + owned repos, disk cache
-- [ ] M3: fuzzy search, repo list, pin/bookmark
+- [x] M3: fuzzy search, full repo list, filters, pin/bookmark, keyboard navigation
 - [ ] M4: quick actions — copy URL, git clone, download ZIP, open on github.com
 - [ ] M5: global hotkey, settings window, launch at login
 - [ ] M6: polish — keyboard shortcuts, empty/error states, app icon

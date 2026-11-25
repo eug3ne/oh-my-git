@@ -1,4 +1,5 @@
 import AppKit
+import OhMyReposKit
 
 @main
 struct OhMyReposApp {

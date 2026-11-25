@@ -1,7 +1,8 @@
 import AppKit
+import OhMyReposKit
 import SwiftUI
 
-/// Root popover content: connect flow when no token, repo view when connected.
+/// Root popover content: connect flow when no token, repo list when connected.
 struct PopoverView: View {
     @ObservedObject var model: AppModel
 
@@ -94,7 +95,7 @@ private struct ConnectedView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.seal.fill")
                     .foregroundStyle(.green)
@@ -116,69 +117,7 @@ private struct ConnectedView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if model.repos.isEmpty {
-                Text(isSyncing
-                     ? (model.syncProgress ?? "Syncing your repositories…")
-                     : (model.lastSync == nil ? "Not synced yet — hit Refresh." : "No repositories found for this token."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 24)
-            } else {
-                Text("\(model.repos.count) repos — \(model.starredCount) starred · \(model.ownedCount) owned")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                VStack(spacing: 8) {
-                    ForEach(model.topRepos) { repo in
-                        HStack(spacing: 8) {
-                            Text(repo.nameWithOwner)
-                                .font(.callout.weight(.medium))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            if let language = repo.language {
-                                Text(language)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Text("★ \(repo.stars)")
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            NSWorkspace.shared.open(URL(string: repo.url)!)
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
-
-                if isSyncing, let progress = model.syncProgress {
-                    Text(progress)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-
-            if let lastSync = model.lastSync {
-                let base = "Last sync \(lastSync.formatted(.relative(presentation: .named)))"
-                Text(model.lastSyncStats.map { base + " · " + $0 } ?? base)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if let apiStatus = model.apiStatusText {
-                Text(apiStatus)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            RepoListView(model: model)
 
             if let pausedUntil = model.pausedUntil {
                 Label(
@@ -190,7 +129,20 @@ private struct ConnectedView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Spacer(minLength: 0)
+            if let apiStatus = model.apiStatusText {
+                Text(apiStatus)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let lastSync = model.lastSync {
+                let base = "Last sync \(lastSync.formatted(.relative(presentation: .named)))"
+                Text(model.lastSyncStats.map { base + " · " + $0 } ?? base)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             HStack(spacing: 12) {
                 Button {
@@ -214,7 +166,7 @@ private struct ConnectedView: View {
             Divider()
             FooterButtons()
         }
-        .padding(20)
+        .padding(16)
     }
 }
 

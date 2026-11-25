@@ -2,7 +2,7 @@ import Foundation
 
 /// Quota observed from GitHub's `X-RateLimit-*` response headers.
 /// Adapted from RepoBar's RateLimitSnapshot (MIT license).
-struct RateLimitSnapshot: Codable, Sendable {
+public struct RateLimitSnapshot: Codable, Sendable {
     let resource: String?
     let limit: Int?
     let remaining: Int?

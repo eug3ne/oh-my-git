@@ -1,5 +1,10 @@
 import AppKit
+import OhMyReposKit
 import SwiftUI
+
+extension Notification.Name {
+    static let dismissRepoPopover = Notification.Name("OhMyReposDismissPopover")
+}
 
 /// Owns the menu bar status item and the popover it shows.
 @MainActor
@@ -9,7 +14,7 @@ final class MenuBarController: NSObject {
     private let popover = NSPopover()
 
     /// Preferred popover size; the height is clamped to the screen before showing.
-    private let popoverSize = NSSize(width: 380, height: 420)
+    private let popoverSize = NSSize(width: 420, height: 540)
 
     init(model: AppModel) {
         self.model = model
@@ -35,6 +40,20 @@ final class MenuBarController: NSObject {
         popover.behavior = .transient
         popover.contentSize = popoverSize
         popover.contentViewController = host
+
+        // Views (repo open, Esc) ask to close the popover through this.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleDismissRequest),
+            name: .dismissRepoPopover,
+            object: nil
+        )
+    }
+
+    @objc private func handleDismissRequest() {
+        if popover.isShown {
+            popover.performClose(nil)
+        }
     }
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
@@ -52,7 +71,8 @@ final class MenuBarController: NSObject {
         popover.contentViewController?.preferredContentSize = size
         popover.contentSize = size
 
-        // Refresh data in the background if the cache is stale.
+        // Fresh search state on every open, plus background refresh if stale.
+        model.handlePopoverOpened()
         Task { await model.refreshIfStale() }
 
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
