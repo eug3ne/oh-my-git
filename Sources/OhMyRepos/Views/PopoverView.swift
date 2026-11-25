@@ -209,39 +209,59 @@ private struct FooterButtons: View {
     let model: AppModel
 
     var body: some View {
-        HStack(spacing: 8) {
-            footerButton("GitHub", systemImage: "safari", help: "Open github.com") {
+        // Four equal tiles, centered and filling the row.
+        HStack(spacing: 4) {
+            FooterTile(title: "GitHub", systemImage: "safari", help: "Open github.com") {
                 NSWorkspace.shared.open(URL(string: "https://github.com")!)
             }
-            footerButton("Project repo", systemImage: "chevron.left.forwardslash.chevron.right", help: "Open eug3ne/oh-my-git on GitHub") {
+            FooterTile(title: "Project repo", systemImage: "chevron.left.forwardslash.chevron.right", help: "Open eug3ne/oh-my-git on GitHub") {
                 NSWorkspace.shared.open(URL(string: "https://github.com/eug3ne/oh-my-git")!)
             }
-
-            Spacer(minLength: 8)
-
-            footerButton("Settings…", systemImage: "gearshape", help: "Open Settings (⌘,)") {
+            FooterTile(title: "Settings…", systemImage: "gearshape", help: "Open Settings (⌘,)") {
                 SettingsWindowController.shared.show(model: model)
             }
             .keyboardShortcut(",", modifiers: .command)
-
-            footerButton("Quit", systemImage: "power", help: "Quit oh-my-repos (⌘Q)") {
+            FooterTile(title: "Quit", systemImage: "power", help: "Quit oh-my-repos (⌘Q)") {
                 NSApp.terminate(nil)
             }
             .keyboardShortcut("q", modifiers: .command)
         }
-        .controlSize(.small)
+        .padding(.horizontal, 2)
     }
+}
 
-    /// Native macOS push button: small bordered style, symbol + title.
-    private func footerButton(
-        _ title: String,
-        systemImage: String,
-        help: String,
-        action: @escaping () -> Void
-    ) -> some View {
+/// One centered footer action: icon above caption, equal width, subtle
+/// hover highlight — the action-bar pattern from system popovers.
+private struct FooterTile: View {
+    let title: String
+    let systemImage: String
+    let help: String
+    let action: () -> Void
+
+    @State private var hovered = false
+
+    var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
+            VStack(spacing: 3) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14))
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(hovered ? Color.primary.opacity(0.07) : Color.clear)
+            )
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
         .help(help)
     }
 }
